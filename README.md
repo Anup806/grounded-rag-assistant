@@ -1,10 +1,13 @@
 # Grounded Rag Assistant with Two REST APIs
 
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![License](https://img.shields.io/badge/license-MIT-green)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![Node](https://img.shields.io/badge/node-18%2B-brightgreen)
+![FastAPI](https://img.shields.io/badge/FastAPI-backend-009688)
+![React](https://img.shields.io/badge/React-18-61DAFB)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
 A full-stack Retrieval-Augmented Generation (RAG) system: a FastAPI backend exposing two REST APIs (document ingestion and conversational RAG with LLM-powered interview booking), and a React frontend that drives every endpoint.
-
-Personal portfolio project, built for learning and demonstration. Feedback and forks welcome.
 
 ---
 
@@ -24,9 +27,9 @@ flowchart LR
         BOOK[GET/DELETE /chat/bookings]
     end
 
-    QD[(Qdrant\nvector store)]
-    RD[(Redis\nchat memory)]
-    DB[(SQLite\ndocuments + bookings)]
+    QD[(Qdrant vector store)]
+    RD[(Redis chat memory)]
+    DB[(SQLite documents + bookings)]
     GROQ[[Groq LLM API]]
 
     UI -->|fetch / XHR, JSON + multipart| Backend
@@ -46,19 +49,19 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 
 ## Tech Stack
 
-| Layer              | Tool                               |
-| ------------------ | ----------------------------------- |
-| Frontend framework | React 18 + Vite                     |
+| Layer              | Tool                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------ |
+| Frontend framework | React 18 + Vite                                                                      |
 | Frontend styling   | Plain CSS (no UI framework), Source Serif 4 / Inter / IBM Plex Mono via Google Fonts |
-| HTTP client        | Native `fetch` + `XMLHttpRequest`* |
-| Web framework      | FastAPI + Uvicorn                   |
-| Vector database    | Qdrant (Docker)                     |
-| Chat memory        | Redis (Docker)                      |
-| Metadata DB        | SQLite via SQLAlchemy               |
-| Embeddings         | sentence-transformers (local CPU)   |
-| LLM                | Groq API (llama-3.1-8b-instant)     |
-| PDF parsing        | PyMuPDF                             |
-| Sentence chunking  | NLTK                                |
+| HTTP client        | Native `fetch` + `XMLHttpRequest`\*                                                  |
+| Web framework      | FastAPI + Uvicorn                                                                    |
+| Vector database    | Qdrant (Docker)                                                                      |
+| Chat memory        | Redis (Docker)                                                                       |
+| Metadata DB        | SQLite via SQLAlchemy                                                                |
+| Embeddings         | sentence-transformers (local CPU)                                                    |
+| LLM                | Groq API (llama-3.1-8b-instant)                                                      |
+| PDF parsing        | PyMuPDF                                                                              |
+| Sentence chunking  | NLTK                                                                                 |
 
 *`XMLHttpRequest` is used only for the upload endpoint, because `fetch` has no upload-progress event — that's the only way to drive a real progress bar.
 
@@ -77,7 +80,7 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 
 The frontend runs on a different origin (`localhost:5173` in dev, `localhost:3000` behind nginx) than the backend (`localhost:8000`). Without CORS headers, the browser blocks every request with a CORS error even though the API works fine in `curl` or `/docs`. Add this to `backend/app/main.py` before running the frontend:
 
-```python
+```
 from fastapi.middleware.cors import CORSMiddleware  # add to the import block
 
 # ... after app = FastAPI(...)
@@ -99,14 +102,14 @@ Restart `uvicorn` after adding this — CORS middleware doesn't apply on `--relo
 
 ### 1. Clone the repository
 
-```powershell
+```
 git clone https://github.com/Anup806/Backend-RAG-with-Two-RESTAPI
 cd Backend-RAG-with-Two-RESTAPI
 ```
 
 ### 2. Backend — environment and dependencies
 
-```powershell
+```
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r backend\requirements.txt
@@ -121,7 +124,7 @@ GROQ_API_KEY=your_actual_groq_api_key_here
 
 ### 3. Start Qdrant and Redis
 
-```powershell
+```
 docker compose up -d qdrant redis
 docker ps
 ```
@@ -130,7 +133,7 @@ You should see `backend_qdrant` and `backend_redis` both `Up`.
 
 ### 4. Run the backend
 
-```powershell
+```
 cd backend
 uvicorn app.main:app --reload
 ```
@@ -142,7 +145,7 @@ uvicorn app.main:app --reload
 
 In a new terminal, from the project root:
 
-```powershell
+```
 cd frontend
 copy .env.example .env
 npm install
@@ -158,6 +161,7 @@ npm run dev
 ### Health Check
 
 #### `GET /`
+
 Returns service status and a list of the two main API prefixes. Polled by the frontend's connection status indicator.
 
 ### Document Ingestion API
@@ -167,11 +171,11 @@ Returns service status and a list of the two main API prefixes. Polled by the fr
 Upload a PDF or TXT file and ingest it into the RAG system.
 
 | Field    | Type   | Required | Description           |
-| -------- | ------ | -------- | ---------------------- |
-| file     | File   | Yes      | PDF or TXT file        |
-| strategy | String | Yes      | `fixed` or `sentence`  |
+| -------- | ------ | -------- | --------------------- |
+| file     | File   | Yes      | PDF or TXT file       |
+| strategy | String | Yes      | `fixed` or `sentence` |
 
-```powershell
+```
 curl -X POST "http://localhost:8000/ingest/upload" `
   -F "file=@C:\path\to\document.pdf" `
   -F "strategy=sentence"
@@ -179,7 +183,7 @@ curl -X POST "http://localhost:8000/ingest/upload" `
 
 Response:
 
-```json
+```
 {
   "message": "Document ingested successfully.",
   "document_id": 1,
@@ -193,13 +197,13 @@ Response:
 
 #### `POST /chat/message`
 
-```json
+```
 { "session_id": "optional-existing-session-id", "message": "What is the refund policy?" }
 ```
 
 If `session_id` is omitted, one is generated and returned. If the message contains complete interview-booking details (name, email, date, time), the LLM extracts them and books the interview instead of running retrieval.
 
-```json
+```
 {
   "session_id": "abc-123-...",
   "response": "The refund policy states that...",
@@ -219,27 +223,31 @@ If `session_id` is omitted, one is generated and returned. If the message contai
 - Sources are **not** persisted to Redis history. `memory.py` only stores `role`/`content` per turn, so refreshing the page loses the citation chips on older messages even though the reply text remains.
 
 #### `GET /chat/history/{session_id}`
+
 Full conversation history for a session, from Redis.
 
 #### `POST /chat/clear`
-```json
+
+```
 { "session_id": "abc-123-..." }
 ```
 
 #### `GET /chat/bookings`
+
 All interview bookings stored in SQLite.
 
 #### `DELETE /chat/bookings/{session_id}`
+
 Deletes **every** booking tied to that `session_id` — there is no per-booking delete endpoint. The frontend's Bookings tab groups rows by session for this reason, so the delete action matches what actually happens on the backend.
 
 ---
 
 ## Chunking Strategies
 
-| Strategy   | How it works                                                | Best for                       |
-| ---------- | ------------------------------------------------------------ | -------------------------------- |
-| `fixed`    | 500-character chunks with 50-character overlap               | Long uniform text, reports       |
-| `sentence` | Groups 5 sentences per chunk using NLTK sentence tokenizer    | Articles, conversational text    |
+| Strategy   | How it works                                               | Best for                      |
+| ---------- | ---------------------------------------------------------- | ----------------------------- |
+| `fixed`    | 500-character chunks with 50-character overlap             | Long uniform text, reports    |
+| `sentence` | Groups 5 sentences per chunk using NLTK sentence tokenizer | Articles, conversational text |
 
 ---
 
@@ -293,7 +301,6 @@ project-root/
 ├── .env.example
 ├── .gitignore
 ├── docker-compose.yml
-├── LICENSE                            # MIT
 └── README.md
 ```
 
@@ -301,13 +308,13 @@ project-root/
 
 ## Running Everything with Docker Compose
 
-```powershell
+```
 docker compose up -d --build
 ```
 
 This builds and starts all four services: `qdrant`, `redis`, `backend` (port 8000), and `frontend` (nginx, port 3000). The frontend's `VITE_API_BASE_URL` is baked in at image build time — pass a different value with `--build-arg VITE_API_BASE_URL=...` if the API won't be reachable at `localhost:8000` from the browser.
 
-```powershell
+```
 docker compose down        # stop everything
 docker compose down -v     # also wipe Qdrant vectors and Redis sessions
 ```
@@ -316,8 +323,4 @@ docker compose down -v     # also wipe Qdrant vectors and Redis sessions
 
 ## License
 
-MIT — see [LICENSE](LICENSE) for the full text.
-
-In short: you're free to use, copy, modify, and distribute this code, including commercially, as long as the original copyright notice is kept. It's provided as-is, with no warranty, and it's a portfolio/learning project rather than a production-hardened system — there's no authentication layer, and no automated test suite yet.
-
----
+Released under the [MIT License](LICENSE).
