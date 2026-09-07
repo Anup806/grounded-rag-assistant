@@ -46,6 +46,10 @@ def _get_groq() -> Groq:
 
 def extract_booking_fields(user_message: str) -> dict:
     """
+    Every message is send to POST /chat/message endpoints is first passed to the LLM through the function and the LLM checks whether the message:
+    1. Express a wish to book or schedule interview
+    2. contains booking information such as a name, email, date or time
+
     Extract booking-related fields from a SINGLE message only — no history.
 
     Args:
@@ -59,6 +63,7 @@ def extract_booking_fields(user_message: str) -> dict:
     response = client.chat.completions.create(
         model=settings.GROQ_MODEL,
         messages=[
+            # The actual single-turn LLM call is done from here 
             {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},
             {"role": "user", "content": user_message},
         ],
