@@ -11,6 +11,14 @@ A full-stack Retrieval-Augmented Generation (RAG) system: a FastAPI backend expo
 
 ---
 
+## Demo
+
+
+▶ [Watch the demo](https://youtu.be/_uKX9vYBv1w)
+
+
+---
+
 ## Architecture
 
 ```mermaid
@@ -246,7 +254,7 @@ Deletes **every** booking tied to that `session_id` — there is no per-booking 
 
 ### Multi-turn booking state
 
-During testing, the interview-booking flow worked well when a user provided all required details in one message, but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
+During testing, the interview-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
 
 The issue came from giving the LLM too much responsibility. Earlier versions replayed the full conversation history to the model and asked it to both extract booking fields and decide whether the booking was complete. Because the history also contained the assistant's own "I still need..." replies, the model could anchor on outdated missing-field messages instead of treating the latest user input as an update.
 
