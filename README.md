@@ -262,9 +262,9 @@ The booking flow now separates model extraction from application state:
 
 - `booking.py` uses `extract_booking_fields()` to inspect only the current user message and return any fields present in that turn: `name`, `email`, `date`, and `time`.
 - `booking_state.py` stores the in-progress booking fields in Redis by `session_id`, with a 1-hour TTL for abandoned flows.
-- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing, and only saves the booking to SQLite once all required fields are present.
+- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing and only saves the booking to SQLite once all required fields are present.
 
-This made the booking flow deterministic: the LLM extracts information, while Python owns memory, merging, validation, and completion. As a result, users can now provide booking details naturally across multiple messages without the assistant losing or re-asking for already collected fields.
+This made the booking flow deterministic: the LLM extracts information, while Python owns memory, merging, validation and completion. As a result, users can now provide booking details naturally across multiple messages without the assistant losing or re-asking for already collected fields.
 
 ---
 
