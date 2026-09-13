@@ -103,8 +103,8 @@ Restart `uvicorn` after adding this — CORS middleware doesn't apply on `--relo
 ### 1. Clone the repository
 
 ```
-git clone https://github.com/Anup806/Backend-RAG-with-Two-RESTAPI
-cd Backend-RAG-with-Two-RESTAPI
+git clone https://github.com/Anup806/grounded-rag-assistant
+cd grounded-rag-assistant
 ```
 
 ### 2. Backend — environment and dependencies
@@ -239,6 +239,24 @@ All interview bookings stored in SQLite.
 #### `DELETE /chat/bookings/{session_id}`
 
 Deletes **every** booking tied to that `session_id` — there is no per-booking delete endpoint. The frontend's Bookings tab groups rows by session for this reason, so the delete action matches what actually happens on the backend.
+
+---
+
+## Known Issues (Resolved)
+
+### Multi-turn booking state
+
+During testing, the interview-booking flow worked well when a user provided all required details in one message, but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
+
+The issue came from giving the LLM too much responsibility. Earlier versions replayed the full conversation history to the model and asked it to both extract booking fields and decide whether the booking was complete. Because the history also contained the assistant's own "I still need..." replies, the model could anchor on outdated missing-field messages instead of treating the latest user input as an update.
+
+The booking flow now separates model extraction from application state:
+
+- `booking.py` uses `extract_booking_fields()` to inspect only the current user message and return any fields present in that turn: `name`, `email`, `date`, and `time`.
+- `booking_state.py` stores the in-progress booking fields in Redis by `session_id`, with a 1-hour TTL for abandoned flows.
+- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing, and only saves the booking to SQLite once all required fields are present.
+
+This made the booking flow deterministic: the LLM extracts information, while Python owns memory, merging, validation, and completion. As a result, users can now provide booking details naturally across multiple messages without the assistant losing or re-asking for already collected fields.
 
 ---
 
