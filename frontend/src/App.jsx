@@ -25,7 +25,7 @@ export default function App() {
         <h1>RAG Console</h1>
         <p>
           Upload documents, chat with the RAG assistant, and manage interview bookings
-          against your local FastAPI backend.
+          against your connected FastAPI backend.
         </p>
       </section>
 

@@ -1,4 +1,12 @@
-const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const configuredApiBase = import.meta.env.VITE_API_BASE_URL?.trim();
+const API_BASE = (configuredApiBase || (import.meta.env.DEV ? 'http://localhost:8000' : '')).replace(/\/+$/, '');
+
+function apiUrl(path) {
+  if (!API_BASE) {
+    throw new Error('Backend URL is not configured. Set VITE_API_BASE_URL and rebuild the frontend.');
+  }
+  return `${API_BASE}${path}`;
+}
 
 async function handleResponse(res) {
   const data = await res.json().catch(() => null);
@@ -14,7 +22,7 @@ async function handleResponse(res) {
  * GET / — health check. Used to drive the connection status indicator.
  */
 export async function checkHealth() {
-  const res = await fetch(`${API_BASE}/`);
+  const res = await fetch(apiUrl('/'));
   return handleResponse(res);
 }
 
@@ -29,7 +37,7 @@ export function uploadDocument(file, strategy, onProgress) {
     formData.append('strategy', strategy);
 
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `${API_BASE}/ingest/upload`);
+    xhr.open('POST', apiUrl('/ingest/upload'));
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) {
@@ -61,7 +69,7 @@ export function uploadDocument(file, strategy, onProgress) {
  * POST /chat/message
  */
 export async function sendMessage(sessionId, message) {
-  const res = await fetch(`${API_BASE}/chat/message`, {
+  const res = await fetch(apiUrl('/chat/message'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session_id: sessionId, message }),
@@ -73,7 +81,7 @@ export async function sendMessage(sessionId, message) {
  * GET /chat/history/{session_id}
  */
 export async function getHistory(sessionId) {
-  const res = await fetch(`${API_BASE}/chat/history/${sessionId}`);
+  const res = await fetch(apiUrl(`/chat/history/${sessionId}`));
   return handleResponse(res);
 }
 
@@ -81,7 +89,7 @@ export async function getHistory(sessionId) {
  * POST /chat/clear
  */
 export async function clearHistory(sessionId) {
-  const res = await fetch(`${API_BASE}/chat/clear`, {
+  const res = await fetch(apiUrl('/chat/clear'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ session_id: sessionId }),
@@ -93,7 +101,7 @@ export async function clearHistory(sessionId) {
  * GET /chat/bookings
  */
 export async function getBookings() {
-  const res = await fetch(`${API_BASE}/chat/bookings`);
+  const res = await fetch(apiUrl('/chat/bookings'));
   return handleResponse(res);
 }
 
@@ -102,6 +110,6 @@ export async function getBookings() {
  * Note: this deletes every booking tied to that session_id, not a single row.
  */
 export async function deleteBookingsBySession(sessionId) {
-  const res = await fetch(`${API_BASE}/chat/bookings/${sessionId}`, { method: 'DELETE' });
+  const res = await fetch(apiUrl(`/chat/bookings/${sessionId}`), { method: 'DELETE' });
   return handleResponse(res);
 }

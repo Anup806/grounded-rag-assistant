@@ -37,7 +37,7 @@ flowchart LR
 
     QD[(Qdrant vector store)]
     RD[(Redis chat memory)]
-    DB[(SQLite documents + bookings)]
+    DB[(SQLite locally / PostgreSQL in deployment)]
     GROQ[[Groq LLM API]]
 
     UI -->|fetch / XHR, JSON + multipart| Backend
@@ -63,10 +63,10 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 | Frontend styling   | Plain CSS (no UI framework), Source Serif 4 / Inter / IBM Plex Mono via Google Fonts |
 | HTTP client        | Native `fetch` + `XMLHttpRequest`\*                                                  |
 | Web framework      | FastAPI + Uvicorn                                                                    |
-| Vector database    | Qdrant (Docker)                                                                      |
-| Chat memory        | Redis (Docker)                                                                       |
-| Metadata DB        | SQLite via SQLAlchemy                                                                |
-| Embeddings         | sentence-transformers (local CPU)                                                    |
+| Vector database    | Qdrant (Docker locally / Qdrant Cloud when deployed)                                |
+| Chat memory        | Redis (Docker locally / Render Key Value when deployed)                             |
+| Metadata DB        | SQLite locally or PostgreSQL via SQLAlchemy                                         |
+| Embeddings         | FastEmbed (`BAAI/bge-small-en-v1.5`, local CPU)                                     |
 | LLM                | Groq API (openai/gpt-oss-20b)                                                       |
 | PDF parsing        | PyMuPDF                                                                              |
 | Sentence chunking  | NLTK                                                                                 |
@@ -84,25 +84,9 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 
 ---
 
-## Required Backend Change: Enable CORS
+## CORS
 
-The frontend runs on a different origin (`localhost:5173` in dev, `localhost:3000` behind nginx) than the backend (`localhost:8000`). Without CORS headers, the browser blocks every request with a CORS error even though the API works fine in `curl` or `/docs`. Add this to `backend/app/main.py` before running the frontend:
-
-```
-from fastapi.middleware.cors import CORSMiddleware  # add to the import block
-
-# ... after app = FastAPI(...)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
-
-Restart `uvicorn` after adding this — CORS middleware doesn't apply on `--reload` alone.
+CORS is configured in the backend. Set `CORS_ORIGINS` to a comma-separated list of frontend origins. The default allows local Vite (`http://localhost:5173`) and the local Docker frontend (`http://localhost:3000`). For a hosted frontend, include its full `https://…onrender.com` origin in the backend service's environment.
 
 ---
 
@@ -161,6 +145,24 @@ npm run dev
 ```
 
 - App: `http://localhost:5173`
+
+The local frontend uses `http://localhost:8000` by default. Set `VITE_API_BASE_URL` in `frontend/.env` if the backend runs at another address.
+
+---
+
+## Deploying to Render
+
+Deploy the backend and frontend as separate services. Create the backend as a Python Web Service with root directory `backend`, build command `pip install -r requirements.txt`, and start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+
+Set these backend environment variables in Render (keep credentials in Render, not in Git):
+
+- `GROQ_API_KEY`
+- `QDRANT_URL` and `QDRANT_API_KEY` from your Qdrant Cloud cluster
+- `REDIS_URL` from Render Key Value
+- `DATABASE_URL` from Render Postgres
+- `CORS_ORIGINS` set to the deployed frontend's exact origin
+
+Create the frontend as a Static Site with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Set its build-time variable `VITE_API_BASE_URL` to the backend's `https://…onrender.com` URL, then redeploy the static site. Production builds do not fall back to `localhost`; they show a configuration error if this variable is missing.
 
 ---
 
@@ -242,7 +244,7 @@ Full conversation history for a session, from Redis.
 
 #### `GET /chat/bookings`
 
-All interview bookings stored in SQLite.
+All interview bookings stored in the configured SQL database.
 
 #### `DELETE /chat/bookings/{session_id}`
 
@@ -262,7 +264,7 @@ The booking flow now separates model extraction from application state:
 
 - `booking.py` uses `extract_booking_fields()` to inspect only the current user message and return any fields present in that turn: `name`, `email`, `date`, and `time`.
 - `booking_state.py` stores the in-progress booking fields in Redis by `session_id`, with a 1-hour TTL for abandoned flows.
-- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing and only saves the booking to SQLite once all required fields are present.
+- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing and only saves the booking to the configured SQL database once all required fields are present.
 
 This made the booking flow deterministic: the LLM extracts information, while Python owns memory, merging, validation and completion. As a result, users can now provide booking details naturally across multiple messages without the assistant losing or re-asking for already collected fields.
 
@@ -290,14 +292,14 @@ project-root/
 │   │   ├── services/
 │   │   │   ├── extractor.py         # PDF/TXT text extraction (PyMuPDF)
 │   │   │   ├── chunker.py           # Fixed-size and sentence-based chunking
-│   │   │   ├── embedder.py          # sentence-transformers embedding
+│   │   │   ├── embedder.py          # FastEmbed BGE embeddings
 │   │   │   ├── vector_store.py      # Qdrant store and search
 │   │   │   ├── memory.py            # Redis chat history manager
 │   │   │   ├── rag.py               # Custom RAG pipeline
 │   │   │   ├── booking_state.py     # Booking flow state tracking
 │   │   │   └── booking.py           # LLM-based booking detection and extraction
 │   │   ├── db/
-│   │   │   ├── database.py          # SQLite engine and session factory
+│   │   │   ├── database.py          # SQLite/PostgreSQL engine and session factory
 │   │   │   ├── models.py            # Document and Booking tables
 │   │   │   └── crud.py              # Read/write functions
 │   │   └── core/
