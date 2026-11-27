@@ -67,7 +67,7 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 | Chat memory        | Redis (Docker)                                                                       |
 | Metadata DB        | SQLite via SQLAlchemy                                                                |
 | Embeddings         | sentence-transformers (local CPU)                                                    |
-| LLM                | Groq API (llama-3.1-8b-instant)                                                      |
+| LLM                | Groq API (openai/gpt-oss-20b)                                                       |
 | PDF parsing        | PyMuPDF                                                                              |
 | Sentence chunking  | NLTK                                                                                 |
 

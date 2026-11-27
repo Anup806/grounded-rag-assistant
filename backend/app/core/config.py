@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379"
     SQLITE_URL: str = f"sqlite:///{(BACKEND_DIR / 'rag_backend.db').as_posix()}"
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
-    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
     CHUNK_SIZE: int = 500
     CHUNK_OVERLAP: int = 50
     TOP_K: int = 5
