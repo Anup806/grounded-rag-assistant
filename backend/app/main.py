@@ -1,25 +1,44 @@
 import logging
 from contextlib import asynccontextmanager
 
+import nltk
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from qdrant_client.http.exceptions import ResponseHandlingException
 
 from app.api import conversation, ingestion
+from app.core.config import settings
 from app.db.database import create_tables
 from app.services.vector_store import ensure_collection
 
-from fastapi.middleware.cors import CORSMiddleware  
-
 logger = logging.getLogger(__name__)
+
+
+def _ensure_nltk_tokenizers() -> None:
+    """Download missing sentence tokenizer data when the service starts."""
+    for package, resource in (
+        ("punkt", "tokenizers/punkt"),
+        ("punkt_tab", "tokenizers/punkt_tab"),
+    ):
+        try:
+            nltk.data.find(resource)
+        except LookupError:
+            try:
+                if not nltk.download(package, quiet=True):
+                    logger.warning("Could not download NLTK resource %s", package)
+            except Exception:
+                logger.exception("Could not download NLTK resource %s", package)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     Run startup tasks before the server begins accepting requests:
-    - Create SQLite tables (idempotent)
+    - Ensure NLTK sentence tokenizer resources are available
+    - Create database tables (idempotent)
     - Ensure Qdrant collection exists (idempotent)
     """
+    _ensure_nltk_tokenizers()
     create_tables()
     try:
         ensure_collection()
@@ -41,7 +60,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://localhost:3000"],
+    allow_origins=[
+        origin.strip()
+        for origin in settings.CORS_ORIGINS.split(",")
+        if origin.strip()
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

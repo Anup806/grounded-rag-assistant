@@ -5,6 +5,8 @@ from qdrant_client.models import Distance, PointStruct, VectorParams
 
 from app.core.config import settings
 
+VECTOR_SIZE = 384
+
 # Lazy-loaded singleton Qdrant client
 _client: QdrantClient | None = None
 
@@ -13,24 +15,25 @@ def _get_client() -> QdrantClient:
     """Return a shared Qdrant client instance."""
     global _client
     if _client is None:
-        _client = QdrantClient(url=settings.QDRANT_URL)
+        _client = QdrantClient(
+            url=settings.QDRANT_URL,
+            api_key=settings.QDRANT_API_KEY,
+        )
     return _client
 
 
-def ensure_collection(vector_size: int = 384) -> None:
+def ensure_collection() -> None:
     """
     Create the Qdrant collection if it does not already exist.
 
-    Args:
-        vector_size: Dimensionality of the embedding vectors.
-                     all-MiniLM-L6-v2 produces 384-dim vectors.
+    BAAI/bge-small-en-v1.5 produces 384-dimensional vectors.
     """
     client = _get_client()
     existing_names = [c.name for c in client.get_collections().collections]
     if settings.QDRANT_COLLECTION not in existing_names:
         client.create_collection(
             collection_name=settings.QDRANT_COLLECTION,
-            vectors_config=VectorParams(size=vector_size, distance=Distance.COSINE),
+            vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
         )
 
 
@@ -53,7 +56,7 @@ def store_chunks(
         Number of points stored.
     """
     client = _get_client()
-    ensure_collection(vector_size=len(embeddings[0]))
+    ensure_collection()
 
     points: list[PointStruct] = [
         PointStruct(

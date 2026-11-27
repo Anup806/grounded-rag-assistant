@@ -1,11 +1,5 @@
 import nltk
 
-# Download sentence tokenizer data on first import
-try:
-    nltk.data.find("tokenizers/punkt_tab")
-except LookupError:
-    nltk.download("punkt_tab", quiet=True)
-
 
 def fixed_size_chunk(
     text: str,

@@ -1,16 +1,24 @@
-from sentence_transformers import SentenceTransformer
+from __future__ import annotations
 
-from app.core.config import settings
+from typing import TYPE_CHECKING
 
-# Lazy-loaded singleton — model loads on first call, not at import time
-_model: SentenceTransformer | None = None
+if TYPE_CHECKING:
+    from fastembed import TextEmbedding
+
+_MODEL_NAME = "BAAI/bge-small-en-v1.5"
+_CACHE_DIR = "./.fastembed_cache"
+
+# Lazy-loaded singleton — model files are downloaded and loaded on first use.
+_model: TextEmbedding | None = None
 
 
-def _get_model() -> SentenceTransformer:
-    """Load the embedding model once and reuse it for the process lifetime."""
+def _get_model() -> TextEmbedding:
+    """Load the FastEmbed model once and reuse it for the process lifetime."""
     global _model
     if _model is None:
-        _model = SentenceTransformer(settings.EMBEDDING_MODEL)
+        from fastembed import TextEmbedding
+
+        _model = TextEmbedding(_MODEL_NAME, cache_dir=_CACHE_DIR)
     return _model
 
 
@@ -24,9 +32,7 @@ def embed_texts(texts: list[str]) -> list[list[float]]:
     Returns:
         List of embedding vectors (each a list of floats).
     """
-    model = _get_model()
-    embeddings = model.encode(texts, convert_to_numpy=True)
-    return embeddings.tolist()
+    return [embedding.tolist() for embedding in _get_model().embed(texts)]
 
 
 def embed_query(query: str) -> list[float]:

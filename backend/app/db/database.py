@@ -6,16 +6,21 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.core.config import settings
 from app.db.models import Base
 
-engine = create_engine(
-    settings.SQLITE_URL,
-    connect_args={"check_same_thread": False},
-)
+database_url = settings.DATABASE_URL
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
+
+engine_options: dict = {"pool_pre_ping": True}
+if database_url.startswith("sqlite"):
+    engine_options["connect_args"] = {"check_same_thread": False}
+
+engine = create_engine(database_url, **engine_options)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def create_tables() -> None:
-    """Create all database tables on startup."""
+    """Create all database tables on startup for the configured database."""
     Base.metadata.create_all(bind=engine)
 
 
