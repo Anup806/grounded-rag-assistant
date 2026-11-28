@@ -37,7 +37,7 @@ flowchart LR
 
     QD[(Qdrant vector store)]
     RD[(Redis chat memory)]
-    DB[(SQLite locally / PostgreSQL in deployment)]
+    DB[(SQLite / PostgreSQL)]
     GROQ[[Groq LLM API]]
 
     UI -->|fetch / XHR, JSON + multipart| Backend
@@ -63,9 +63,9 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 | Frontend styling   | Plain CSS (no UI framework), Source Serif 4 / Inter / IBM Plex Mono via Google Fonts |
 | HTTP client        | Native `fetch` + `XMLHttpRequest`\*                                                  |
 | Web framework      | FastAPI + Uvicorn                                                                    |
-| Vector database    | Qdrant (Docker locally / Qdrant Cloud when deployed)                                |
-| Chat memory        | Redis (Docker locally / Render Key Value when deployed)                             |
-| Metadata DB        | SQLite locally or PostgreSQL via SQLAlchemy                                         |
+| Vector database    | Qdrant                                                                             |
+| Chat memory        | Redis                                                                              |
+| Metadata DB        | SQLite or PostgreSQL via SQLAlchemy                                                |
 | Embeddings         | FastEmbed (`BAAI/bge-small-en-v1.5`, local CPU)                                     |
 | LLM                | Groq API (openai/gpt-oss-20b)                                                       |
 | PDF parsing        | PyMuPDF                                                                              |
@@ -86,7 +86,7 @@ The frontend never talks to Qdrant, Redis, or Groq directly — everything is me
 
 ## CORS
 
-CORS is configured in the backend. Set `CORS_ORIGINS` to a comma-separated list of frontend origins. The default allows local Vite (`http://localhost:5173`) and the local Docker frontend (`http://localhost:3000`). For a hosted frontend, include its full `https://…onrender.com` origin in the backend service's environment.
+CORS is configured in the backend. Set `CORS_ORIGINS` to a comma-separated list of frontend origins. The default allows local Vite (`http://localhost:5173`) and the local Docker frontend (`http://localhost:3000`).
 
 ---
 
@@ -147,22 +147,6 @@ npm run dev
 - App: `http://localhost:5173`
 
 The local frontend uses `http://localhost:8000` by default. Set `VITE_API_BASE_URL` in `frontend/.env` if the backend runs at another address.
-
----
-
-## Deploying to Render
-
-Deploy the backend and frontend as separate services. Create the backend as a Python Web Service with root directory `backend`, build command `pip install -r requirements.txt`, and start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-
-Set these backend environment variables in Render (keep credentials in Render, not in Git):
-
-- `GROQ_API_KEY`
-- `QDRANT_URL` and `QDRANT_API_KEY` from your Qdrant Cloud cluster
-- `REDIS_URL` from Render Key Value
-- `DATABASE_URL` from Render Postgres
-- `CORS_ORIGINS` set to the deployed frontend's exact origin
-
-Create the frontend as a Static Site with root directory `frontend`, build command `npm ci && npm run build`, and publish directory `dist`. Set its build-time variable `VITE_API_BASE_URL` to the backend's `https://…onrender.com` URL, then redeploy the static site. Production builds do not fall back to `localhost`; they show a configuration error if this variable is missing.
 
 ---
 
