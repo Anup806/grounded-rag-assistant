@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
+import remarkGfm from 'remark-gfm';
 import { sendMessage, getHistory, clearHistory } from '../api/client';
 
 export default function ChatPanel({ sessionId, onSessionChange }) {
@@ -93,7 +97,18 @@ export default function ChatPanel({ sessionId, onSessionChange }) {
         {messages.map((msg, idx) => (
           <div key={idx} className={`message message-${msg.role} ${msg.failed ? 'message-failed' : ''}`}>
             <span className="message-role">{msg.failed ? `${msg.role} · failed to send` : msg.role}</span>
-            <p>{msg.content}</p>
+            {msg.role === 'assistant' ? (
+              <div className="message-content markdown-content">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm]}
+                  rehypePlugins={[rehypeRaw, rehypeSanitize]}
+                >
+                  {msg.content}
+                </ReactMarkdown>
+              </div>
+            ) : (
+              <p className="message-content">{msg.content}</p>
+            )}
             {/* Redis-backed history reloaded after a refresh has no sources attached
                 (see memory.py — only role/content are persisted), so this only
                 ever appears for replies received in the current browser session. */}
