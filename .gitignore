@@ -12,3 +12,4 @@ backend/rag_backend.db
 .pytest_cache/
 frontend/node_modules/
 frontend/dist/
+notebooks/
