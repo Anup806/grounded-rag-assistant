@@ -43,13 +43,13 @@ export default function BookingsPanel() {
   return (
     <section className="panel">
       <div className="panel-header">
-        <h2>Interview Bookings</h2>
+        <h2>Appointment Bookings</h2>
         <button type="button" onClick={load}>Refresh</button>
       </div>
 
       {loading && <p className="empty-state">Loading…</p>}
       {error && <p className="error-text">{error}</p>}
-      {!loading && groups.length === 0 && <p className="empty-state">No bookings yet.</p>}
+      {!loading && groups.length === 0 && <p className="empty-state">No appointments yet.</p>}
 
       <div className="bookings-table">
         {groups.map(([sessionId, group]) => (
