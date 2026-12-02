@@ -14,12 +14,12 @@ _groq_client: Groq | None = None
 # Python (see app/services/booking_state.py + conversation.py), not by the
 # LLM. This avoids the model anchoring on its own previous replies when
 # history is replayed back into its context turn after turn.
-_EXTRACTION_SYSTEM_PROMPT = """You are a slot-extraction assistant for interview booking. \
+_EXTRACTION_SYSTEM_PROMPT = """You are a slot-extraction assistant for appointment booking. \
 Look ONLY at the message you are given — you have no memory of earlier messages, that is \
 handled elsewhere. Extract any of these four fields if explicitly present in THIS message: \
 name, email, date, time.
 
-Also set "intent" to true if this message expresses a wish to book/schedule an interview, \
+Also set "intent" to true if this message expresses a wish to book/schedule an appointment, \
 OR if it supplies booking-related info (name/email/date/time) even without saying "book" \
 explicitly. Otherwise set "intent" to false.
 
@@ -47,7 +47,7 @@ def _get_groq() -> Groq:
 def extract_booking_fields(user_message: str) -> dict:
     """
     Every message is send to POST /chat/message endpoints is first passed to the LLM through the function and the LLM checks whether the message:
-    1. Express a wish to book or schedule interview
+    1. Express a wish to book or schedule an appointment
     2. contains booking information such as a name, email, date or time
 
     Extract booking-related fields from a SINGLE message only — no history.
