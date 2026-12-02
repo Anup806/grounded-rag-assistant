@@ -21,6 +21,7 @@ class Settings(BaseSettings):
         default=f"sqlite:///{(BACKEND_DIR / 'rag_backend.db').as_posix()}",
         validation_alias=AliasChoices("DATABASE_URL", "SQLITE_URL"),
     )
+    GROQ_GUARD_MODEL: str = "meta-llama/llama-prompt-guard-2-86m"
     EMBEDDING_MODEL: str = "BAAI/bge-small-en-v1.5"
     GROQ_MODEL: str = "openai/gpt-oss-20b"
     CHUNK_SIZE: int = 500
