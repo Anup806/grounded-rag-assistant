@@ -7,7 +7,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-A full-stack Retrieval-Augmented Generation (RAG) system: a FastAPI backend exposing two REST APIs (document ingestion and conversational RAG with LLM-powered interview booking), and a React frontend that drives every endpoint.
+A full-stack Retrieval-Augmented Generation (RAG) system: a FastAPI backend exposing two REST APIs (document ingestion and conversational RAG with LLM-powered appointment booking), and a React frontend that drives every endpoint.
 
 ---
 
@@ -196,7 +196,7 @@ Response:
 { "session_id": "optional-existing-session-id", "message": "What is the refund policy?" }
 ```
 
-If `session_id` is omitted, one is generated and returned. If the message contains complete interview-booking details (name, email, date, time), the LLM extracts them and books the interview instead of running retrieval.
+If `session_id` is omitted, one is generated and returned. If the message contains complete appointment-booking details (name, email, date, time), the LLM extracts them and books the appointment instead of running retrieval.
 
 Every message is screened before booking or retrieval. Prompt Guard checks for prompt attacks, then a safety classifier checks for requests to expose hidden instructions, secrets, personal data, model/provider identity, or dangerous instructions. RAG answers are safety-checked before they and their citations are returned. Unsafe content, or a failed safety check, returns `Sorry, I cannot help with that request.` with no sources. Set `GROQ_GUARD_MODEL` to select the Prompt Guard model; it defaults to `meta-llama/llama-prompt-guard-2-86m`.
 
@@ -231,11 +231,11 @@ Full conversation history for a session, from Redis.
 
 #### `GET /chat/bookings`
 
-All interview bookings stored in the configured SQL database.
+All appointment bookings stored in the configured SQL database.
 
 #### `DELETE /chat/bookings/{session_id}`
 
-Deletes **every** booking tied to that `session_id` — there is no per-booking delete endpoint. The frontend's Bookings tab groups rows by session for this reason, so the delete action matches what actually happens on the backend.
+Deletes **every** appointment tied to that `session_id` — there is no per-appointment delete endpoint. The frontend's Appointments tab groups rows by session for this reason, so the delete action matches what actually happens on the backend.
 
 ---
 
@@ -243,7 +243,7 @@ Deletes **every** booking tied to that `session_id` — there is no per-booking 
 
 ### Multi-turn booking state
 
-During testing, the interview-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
+During testing, the appointment-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
 
 The issue came from giving the LLM too much responsibility. Earlier versions replayed the full conversation history to the model and asked it to both extract booking fields and decide whether the booking was complete. Because the history also contained the assistant's own "I still need..." replies, the model could anchor on outdated missing-field messages instead of treating the latest user input as an update.
 
