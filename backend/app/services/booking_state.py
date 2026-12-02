@@ -41,6 +41,11 @@ def get_pending_booking(session_id: str) -> dict[str, str | None]:
     return {"name": None, "email": None, "date": None, "time": None}
 
 
+def has_pending_booking(session_id: str) -> bool:
+    """Return whether this session has an active appointment flow, even if empty."""
+    return bool(_get_redis().exists(_key(session_id)))
+
+
 def save_pending_booking(session_id: str, state: dict[str, str | None]) -> None:
     """Persist the current (possibly still incomplete) booking slots."""
     _get_redis().set(_key(session_id), json.dumps(state), ex=PENDING_TTL_SECONDS)
