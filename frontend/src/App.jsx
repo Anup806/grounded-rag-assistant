@@ -8,7 +8,7 @@ import { useSession } from './hooks/useSession';
 const TABS = [
   { id: 'chat', label: 'Chat' },
   { id: 'upload', label: 'Upload' },
-  { id: 'bookings', label: 'Bookings' },
+  { id: 'bookings', label: 'Appointments' },
 ];
 
 export default function App() {
@@ -24,7 +24,7 @@ export default function App() {
         </div>
         <h1>RAG Console</h1>
         <p>
-          Upload documents, chat with the RAG assistant, and manage interview bookings
+          Upload documents, chat with the RAG assistant, and manage appointment bookings
           against your connected FastAPI backend.
         </p>
       </section>
