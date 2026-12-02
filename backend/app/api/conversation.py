@@ -47,7 +47,7 @@ async def chat_message(
 
     Behaviour:
     - Unsafe messages are refused before booking extraction, retrieval, or memory writes.
-    - If the message contains a complete interview booking request,
+    - If the message contains a complete appointment booking request,
       the booking is extracted by the LLM, saved to SQLite, and confirmed.
     - If the booking is incomplete, the user is asked for the missing fields.
     - Otherwise, the custom RAG pipeline retrieves relevant document chunks
@@ -105,19 +105,19 @@ async def chat_message(
             )
             clear_pending_booking(session_id)
             response_text = (
-                f"Interview booked successfully!\n"
+                f"Appointment booked successfully!\n"
                 f"Name:  {merged['name']}\n"
                 f"Email: {merged['email']}\n"
                 f"Date:  {merged['date']}\n"
                 f"Time:  {merged['time']}\n"
-                f"Booking ID: {booking.id}"
+                f"Appointment ID: {booking.id}"
             )
             booking_confirmed = {"id": booking.id, **merged}
         else:
             # Still incomplete — persist progress and ask for what's left
             save_pending_booking(session_id, merged)
             response_text = (
-                f"To book an interview I still need: {', '.join(missing)}. "
+                f"To book an appointment I still need: {', '.join(missing)}. "
                 "Please provide the missing information."
             )
 
@@ -175,9 +175,9 @@ async def clear_session(request: ClearRequest) -> dict:
     return {"message": f"Conversation history cleared for session '{request.session_id}'."}
 
 
-@router.get("/bookings", summary="List all interview bookings")
+@router.get("/bookings", summary="List all appointment bookings")
 async def list_bookings(db: Session = Depends(get_db)) -> dict:
-    """Return all interview bookings stored in the SQLite database."""
+    """Return all appointment bookings stored in the SQLite database."""
     bookings = get_all_bookings(db)
     return {
         "total": len(bookings),
@@ -198,10 +198,10 @@ async def list_bookings(db: Session = Depends(get_db)) -> dict:
 
 @router.delete("/bookings/{session_id}", summary="Delete bookings for a session")
 async def clear_bookings(session_id: str, db: Session = Depends(get_db)) -> dict:
-    """Remove interview bookings stored in SQLite for one session only."""
+    """Remove appointment bookings stored in SQLite for one session only."""
     deleted_count = clear_bookings_by_session_id(db, session_id)
     return {
-        "message": f"Interview bookings for session '{session_id}' were deleted.",
+        "message": f"Appointment bookings for session '{session_id}' were deleted.",
         "session_id": session_id,
         "deleted_count": deleted_count,
     }
