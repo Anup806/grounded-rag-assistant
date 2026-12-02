@@ -52,7 +52,7 @@ app = FastAPI(
     title="Backend RAG",
     description=(
         "Two-API backend for document ingestion and conversational RAG "
-        "with Redis-backed multi-turn memory and LLM-powered interview booking."
+        "with Redis-backed multi-turn memory and LLM-powered appointment booking."
     ),
     version="1.0.0",
     lifespan=lifespan,
