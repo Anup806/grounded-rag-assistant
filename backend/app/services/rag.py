@@ -2,12 +2,13 @@ from groq import Groq
 
 from app.core.config import settings
 from app.services.embedder import embed_query
+from app.services.guardrails import GUARD_REFUSAL, is_unsafe_rag_response
 from app.services.memory import get_chat_history
 from app.services.vector_store import search_similar
 
 _groq_client: Groq | None = None
 
-_RAG_SYSTEM_PROMPT = """You are Kanha, a helpful AI assistant.
+_RAG_SYSTEM_PROMPT = """You are AItronics, a helpful AI assistant.
 
 When introducing yourself, say:
 "I am Kanha, a helpful assistant. How may I help you?" The wording may be varied, but these facts must remain accurate
@@ -17,6 +18,7 @@ When asked who created or made you, respond exactly:
 
 When asked who Anup Rai is or who created you, respond:
 "Anup Rai graduated from Nepal Engineering College with a degree in Electronics and Communication Engineering."
+it
 
 The wording may be varied, but these facts must remain accurate.
 
@@ -142,6 +144,15 @@ def generate_rag_response(
     )
 
     answer: str = completion.choices[0].message.content.strip()
+
+    # Review the generated text before constructing citations or returning it.
+    # Unsafe answers and answers that cannot be checked fail closed.
+    if is_unsafe_rag_response(answer):
+        return {
+            "answer": GUARD_REFUSAL,
+            "sources": [],
+            "chunks_used": len(context_chunks),
+        }
 
     # Step 6 — Build structured citations, one entry per source file, keeping
     # that file's highest-scoring chunk as the preview snippet. Skipped
