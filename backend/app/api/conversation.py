@@ -5,12 +5,23 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.db.crud import clear_bookings_by_session_id, get_all_bookings, save_booking
+from app.db.crud import (
+    clear_bookings_by_session_id,
+    get_all_bookings,
+    get_latest_booking_by_session_id,
+    save_booking,
+)
 from app.db.database import get_db
-from app.services.booking import extract_booking_fields
+from app.services.booking import (
+    contains_booking_detail,
+    extract_booking_fields,
+    is_appointment_booking_request,
+    is_appointment_status_query,
+)
 from app.services.booking_state import (
     clear_pending_booking,
     get_pending_booking,
+    has_pending_booking,
     save_pending_booking,
 )
 from app.services.guardrails import GUARD_REFUSAL, is_unsafe_user_input
@@ -47,9 +58,10 @@ async def chat_message(
 
     Behaviour:
     - Unsafe messages are refused before booking extraction, retrieval, or memory writes.
-    - If the message contains a complete appointment booking request,
-      the booking is extracted by the LLM, saved to SQLite, and confirmed.
-    - If the booking is incomplete, the user is asked for the missing fields.
+    - Appointment requests and pending appointment turns stay in the booking flow.
+      The LLM extracts fields, and Python saves only complete appointments.
+    - Appointment status questions are answered from saved database records.
+    - If an appointment is incomplete, the user is asked for the missing fields.
     - Otherwise, the custom RAG pipeline retrieves relevant document chunks
       and generates a grounded answer, which is checked before returning it.
 
@@ -69,23 +81,55 @@ async def chat_message(
             "sources": [],
         }
 
-    # ── Booking detection first ──────────────────────────────────────────────
+    # Continue an existing appointment flow even when the current message is
+    # only an answer to a follow-up question (for example, just an email or time).
+    pending: dict[str, str | None] = get_pending_booking(session_id)
+    has_pending_flow = has_pending_booking(session_id)
+
+    # Status answers come from persisted database rows, never from the RAG LLM.
+    if is_appointment_status_query(request.message) and not has_pending_flow:
+        saved_booking = get_latest_booking_by_session_id(db, session_id)
+        if saved_booking:
+            saved_booking_data = {
+                "id": saved_booking.id,
+                "name": saved_booking.name,
+                "email": saved_booking.email,
+                "date": saved_booking.date,
+                "time": saved_booking.time,
+            }
+            response_text = (
+                f"Your appointment is confirmed for {saved_booking.date} "
+                f"at {saved_booking.time}."
+            )
+        else:
+            saved_booking_data = None
+            response_text = "There is no confirmed appointment for this chat yet."
+        append_to_history(session_id, request.message, response_text)
+        return {
+            "session_id": session_id,
+            "response": response_text,
+            "booking": saved_booking_data,
+            "sources": [],
+        }
+
+    # ── Appointment detection first ──────────────────────────────────────────
     # The LLM extracts fields from ONLY this message (no history replay —
     # that was causing the model to anchor on its own previous "still need"
     # replies). Python merges the result into whatever was already collected
     # for this session and deterministically checks completeness.
-    extracted: dict = extract_booking_fields(request.message)
-    pending: dict[str, str | None] = get_pending_booking(session_id)
-
-    has_new_field = any(extracted[f] for f in _BOOKING_FIELDS)
-    has_existing_progress = any(pending[f] for f in _BOOKING_FIELDS)
+    booking_turn = (
+        has_pending_flow
+        or is_appointment_booking_request(request.message)
+        or contains_booking_detail(request.message)
+    )
 
     booking_confirmed: dict | None = None
     # Citations only ever come from an actual RAG lookup — a booking-flow
     # turn (confirmed or still collecting fields) never has document sources.
     sources: list[dict] = []
 
-    if extracted["intent"] or has_new_field:
+    if booking_turn:
+        extracted: dict = extract_booking_fields(request.message)
         # Merge: a newly-extracted field overwrites/fills the pending slot;
         # otherwise keep whatever was already collected.
         merged: dict[str, str | None] = {
@@ -105,7 +149,7 @@ async def chat_message(
             )
             clear_pending_booking(session_id)
             response_text = (
-                f"Appointment booked successfully!\n"
+                f"Appointment saved successfully. This app does not send emails.\n"
                 f"Name:  {merged['name']}\n"
                 f"Email: {merged['email']}\n"
                 f"Date:  {merged['date']}\n"
@@ -163,16 +207,22 @@ async def get_history(session_id: str) -> dict:
     }
 
 
-@router.post("/clear", summary="Clear conversation history for a session")
+@router.post("/clear", summary="Clear conversation and pending appointment for a session")
 async def clear_session(request: ClearRequest) -> dict:
     """
-    Delete all conversation history stored in Redis for a session.
+    Delete conversation history and any in-progress appointment stored in Redis.
 
     Args:
         session_id: The session identifier to clear.
     """
     clear_history(request.session_id)
-    return {"message": f"Conversation history cleared for session '{request.session_id}'."}
+    clear_pending_booking(request.session_id)
+    return {
+        "message": (
+            f"Conversation history and pending appointment cleared for session "
+            f"'{request.session_id}'."
+        )
+    }
 
 
 @router.get("/bookings", summary="List all appointment bookings")
