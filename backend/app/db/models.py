@@ -22,7 +22,7 @@ class Document(Base):
 
 
 class Booking(Base):
-    """Interview booking records extracted by the LLM."""
+    """Appointment booking records extracted by the LLM."""
 
     __tablename__ = "bookings"
 
