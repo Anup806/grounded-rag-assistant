@@ -13,6 +13,7 @@ from app.services.booking_state import (
     get_pending_booking,
     save_pending_booking,
 )
+from app.services.guardrails import GUARD_REFUSAL, is_unsafe_user_input
 from app.services.memory import append_to_history, clear_history, get_chat_history
 from app.services.rag import generate_rag_response
 
@@ -45,17 +46,28 @@ async def chat_message(
     Send a message and receive a RAG-powered response.
 
     Behaviour:
+    - Unsafe messages are refused before booking extraction, retrieval, or memory writes.
     - If the message contains a complete interview booking request,
       the booking is extracted by the LLM, saved to SQLite, and confirmed.
     - If the booking is incomplete, the user is asked for the missing fields.
     - Otherwise, the custom RAG pipeline retrieves relevant document chunks
-      and generates a grounded answer.
+      and generates a grounded answer, which is checked before returning it.
 
     Conversation history is stored in Redis per session_id.
     A new session_id is auto-generated if one is not provided.
     """
     # Auto-generate session_id when not supplied by the caller
     session_id: str = request.session_id or str(uuid.uuid4())
+
+    # Guard the raw user message before it reaches the booking extractor,
+    # conversation history, retrieval, or the response model.
+    if is_unsafe_user_input(request.message):
+        return {
+            "session_id": session_id,
+            "response": GUARD_REFUSAL,
+            "booking": None,
+            "sources": [],
+        }
 
     # ── Booking detection first ──────────────────────────────────────────────
     # The LLM extracts fields from ONLY this message (no history replay —
