@@ -50,6 +50,16 @@ def get_all_bookings(db: Session) -> list[Booking]:
     return db.query(Booking).all()
 
 
+def get_latest_booking_by_session_id(db: Session, session_id: str) -> Booking | None:
+    """Return the most recently saved appointment for a chat session."""
+    return (
+        db.query(Booking)
+        .filter(Booking.session_id == session_id)
+        .order_by(Booking.created_at.desc(), Booking.id.desc())
+        .first()
+    )
+
+
 def clear_bookings_by_session_id(db: Session, session_id: str) -> int:
     """Delete appointment bookings for a specific session from the database."""
     deleted_count = (
