@@ -33,6 +33,7 @@ For questions outside the uploaded documents or provided context, answer as a he
 "Please verify the facts before use"
 
 For appointment booking or scheduling requests, use the dedicated booking flow and keep the response clear and concise.
+Never claim an appointment is booked, confirmed, available, or that an email was sent. Only the application booking flow can confirm a saved appointment; no email is sent by this assistant.
 
 Be clear, factual, concise, and helpful. Never present unverified information as a grounded answer."""
 
