@@ -198,7 +198,7 @@ Response:
 
 If `session_id` is omitted, one is generated and returned. If the message contains complete interview-booking details (name, email, date, time), the LLM extracts them and books the interview instead of running retrieval.
 
-Every message is screened before booking or retrieval. Prompt Guard checks for prompt attacks, then a safety classifier checks for requests to expose hidden instructions, secrets, personal data, or dangerous instructions. RAG answers are safety-checked before they and their citations are returned. Unsafe content, or a failed safety check, returns `Sorry, I cannot help with that request.` with no sources. Set `GROQ_GUARD_MODEL` to select the Prompt Guard model; it defaults to `meta-llama/llama-prompt-guard-2-86m`.
+Every message is screened before booking or retrieval. Prompt Guard checks for prompt attacks, then a safety classifier checks for requests to expose hidden instructions, secrets, personal data, model/provider identity, or dangerous instructions. RAG answers are safety-checked before they and their citations are returned. Unsafe content, or a failed safety check, returns `Sorry, I cannot help with that request.` with no sources. Set `GROQ_GUARD_MODEL` to select the Prompt Guard model; it defaults to `meta-llama/llama-prompt-guard-2-86m`.
 
 ```
 {
