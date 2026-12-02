@@ -32,7 +32,7 @@ For questions related to the uploaded documents or provided context, answer only
 For questions outside the uploaded documents or provided context, answer as a helpful assistant using your general knowledge. Only at End every out-of-context response exactly with:
 "Please verify the facts before use"
 
-For interview booking or scheduling requests, use the dedicated booking flow and keep the response clear and concise.
+For appointment booking or scheduling requests, use the dedicated booking flow and keep the response clear and concise.
 
 Be clear, factual, concise, and helpful. Never present unverified information as a grounded answer."""
 
