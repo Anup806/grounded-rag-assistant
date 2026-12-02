@@ -83,14 +83,14 @@ export default function ChatPanel({ sessionId, onSessionChange }) {
 
       {lastBooking && (
         <div className="booking-banner">
-          Booking confirmed — {lastBooking.name} on {lastBooking.date} at {lastBooking.time}
+          Appointment confirmed — {lastBooking.name} on {lastBooking.date} at {lastBooking.time}
         </div>
       )}
 
       <div className="message-list">
         {messages.length === 0 && !loading && (
           <p className="empty-state">
-            Ask a question about an uploaded document, or try: "book an interview, name John,
+            Ask a question about an uploaded document, or try: "book an appointment, name John,
             email john@x.com, date 2026-07-20, time 3pm".
           </p>
         )}
