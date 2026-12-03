@@ -7,7 +7,33 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
 
-A full-stack Retrieval-Augmented Generation (RAG) system: a FastAPI backend exposing two REST APIs (document ingestion and conversational RAG with LLM-powered appointment booking), and a React frontend that drives every endpoint.
+A full-stack Retrieval-Augmented Generation (RAG) assistant for uploading documents, asking grounded questions, and managing appointment requests. The React frontend connects to a FastAPI backend that extracts and chunks PDF/TXT content, stores session-scoped embeddings in Qdrant, retrieves relevant passages, and generates answers through Groq. Redis provides conversation memory and pending booking state; SQLAlchemy persists document metadata and appointments in SQLite or PostgreSQL.
+
+## What the project can do
+
+- Accept PDF and TXT uploads, extract their text, and split it using fixed-size or sentence-based chunking.
+- Generate 384-dimensional BGE-small embeddings locally with FastEmbed and store document chunks in Qdrant.
+- Answer user questions with a custom RAG pipeline: embed the query, retrieve matching chunks, include recent Redis conversation history, call the configured Groq model, and return source filenames, snippets, and similarity scores when the answer is grounded in retrieved content.
+- Keep documents and retrieval scoped to an anonymous browser conversation session. A session ID is created by the backend, retained by the frontend across refreshes, and used to filter retrieval. This is session isolation, not account authentication.
+- Retain recent conversation history in Redis and support starting a new conversation.
+- Screen incoming messages for prompt attacks and unsafe content, and check generated answers before returning them.
+- Collect appointment details across turns, validate and merge them, save complete appointments, report appointment status, and allow cancellation of an incomplete booking. The app stores appointments but does not send confirmation emails.
+- Display upload progress, backend connection status, chat answers and citations, and session appointment details in the React UI.
+- Expose protected administrator endpoints to list or explicitly delete all appointments.
+- Expire uploaded document metadata and Qdrant chunks after 24 hours when the documented cleanup command is run by a configured scheduler. The app does not run that scheduler itself.
+- Run locally with Docker Compose or deploy the frontend and backend as separate services with configured environment variables.
+
+## Resume bullet points
+
+- Built a full-stack document Q&A application using React, FastAPI, Qdrant, Redis, SQLAlchemy, FastEmbed, and Groq, supporting PDF/TXT ingestion and grounded conversational answers with source citations.
+- Implemented an end-to-end RAG pipeline with configurable document chunking, local BGE embeddings, session-filtered vector retrieval, recent conversation context, and LLM-generated responses.
+- Developed anonymous session isolation across uploads, vector search, Redis chat memory, and appointment records, including idempotent session creation and browser persistence across refreshes.
+- Added layered prompt-injection and safety checks for user input and generated answers, with fail-closed handling when the configured safety checks cannot produce a verdict.
+- Built a multi-turn appointment workflow that extracts and validates name, email, date, and time, tracks incomplete requests in Redis, and persists completed bookings to a relational database.
+- Delivered a React interface for document upload with progress reporting, conversational chat with citations, backend status, and appointment lookup.
+- Added protected administrator routes and an optional scheduled cleanup workflow for expired document metadata and vector chunks.
+
+Tailor these bullets to the role and keep only features you can explain and demonstrate. Avoid adding performance or user-scale metrics unless you have measured them.
 
 ---
 
