@@ -1,6 +1,6 @@
 from collections.abc import Generator
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -19,9 +19,19 @@ engine = create_engine(database_url, **engine_options)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
-def create_tables() -> None:
+def create_tables() -> bool:
     """Create all database tables on startup for the configured database."""
     Base.metadata.create_all(bind=engine)
+    # Legacy documents have no reliable owner and must never remain searchable.
+    if "documents" in inspect(engine).get_table_names():
+        columns = {column["name"] for column in inspect(engine).get_columns("documents")}
+    else:
+        columns = set()
+    legacy_documents = bool(columns and "session_id" not in columns)
+    if legacy_documents:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE documents ADD COLUMN session_id VARCHAR NOT NULL DEFAULT ''"))
+    return legacy_documents
 
 
 def get_db() -> Generator[Session, None, None]:
