@@ -1,7 +1,15 @@
 import uuid
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    MatchValue,
+    PayloadSchemaType,
+    PointStruct,
+    VectorParams,
+)
 
 from app.core.config import settings
 
@@ -35,6 +43,15 @@ def ensure_collection() -> None:
             collection_name=settings.QDRANT_COLLECTION,
             vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
         )
+    # Session-scoped retrieval filters on this payload field. Qdrant Cloud
+    # requires an index for keyword/UUID payload filters, including on an
+    # existing collection created before session isolation was added.
+    client.create_payload_index(
+        collection_name=settings.QDRANT_COLLECTION,
+        field_name="session_id",
+        field_schema=PayloadSchemaType.KEYWORD,
+        wait=True,
+    )
 
 
 def reset_collection_for_privacy_migration(force: bool = False) -> None:
@@ -46,10 +63,7 @@ def reset_collection_for_privacy_migration(force: bool = False) -> None:
         return
     if force:
         client.delete_collection(settings.QDRANT_COLLECTION)
-        client.create_collection(
-            collection_name=settings.QDRANT_COLLECTION,
-            vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
-        )
+        ensure_collection()
 
 
 def store_chunks(
