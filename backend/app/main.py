@@ -3,10 +3,12 @@ import os
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 
 import logging
+import uuid
+import redis
 from contextlib import asynccontextmanager
 
 import nltk
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from qdrant_client.http.exceptions import ResponseHandlingException
 
@@ -16,6 +18,14 @@ from app.db.database import create_tables
 from app.services.vector_store import reset_collection_for_privacy_migration
 
 logger = logging.getLogger(__name__)
+_session_redis = redis.from_url(settings.REDIS_URL, decode_responses=True)
+
+
+def log_session_created(session_id: str) -> None:
+    if settings.ENVIRONMENT == "development" or settings.LOG_SESSION_IDS:
+        logger.info("Anonymous session created: %s", session_id)
+    else:
+        logger.info("Anonymous session created: [redacted]")
 
 
 def _ensure_nltk_tokenizers() -> None:
@@ -78,11 +88,32 @@ app.include_router(ingestion.router)
 app.include_router(conversation.router)
 
 
+@app.post("/session", tags=["Anonymous Session"])
+async def create_anonymous_session(idempotency_key: str = Header(..., alias="Idempotency-Key")) -> dict:
+    """Create a bearer capability for an anonymous browser conversation."""
+    try:
+        key_uuid = uuid.UUID(idempotency_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid session initialization key.") from exc
+    if key_uuid.version != 4 or str(key_uuid) != idempotency_key.lower():
+        raise HTTPException(status_code=400, detail="Invalid session initialization key.")
+    redis_key = f"session_init:{key_uuid}"
+    session_id = _session_redis.get(redis_key)
+    created = False
+    if not session_id:
+        candidate = str(uuid.uuid4())
+        created = _session_redis.set(redis_key, candidate, nx=True, ex=86_400)
+        session_id = candidate if created else _session_redis.get(redis_key)
+    if created:
+        log_session_created(session_id)
+    return {"session_id": session_id}
+
+
 @app.get("/", tags=["Health"])
 async def root() -> dict:
     """Health check endpoint."""
     return {
         "status": "running",
         "docs": "/docs",
-        "apis": ["/ingest/upload", "/chat/message"],
+        "apis": ["/session", "/ingest/upload", "/chat/message"],
     }

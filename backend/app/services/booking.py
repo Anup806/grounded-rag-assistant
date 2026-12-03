@@ -1,5 +1,5 @@
-import json
 import re
+from datetime import date, datetime
 
 from groq import Groq
 
@@ -23,14 +23,15 @@ _STATUS_QUERY = re.compile(
     re.IGNORECASE,
 )
 _EMAIL_MENTION = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
-_NAME_CUE = re.compile(r"\bmy\s+name\s+is\b|\bname\s*:", re.IGNORECASE)
+_NAME_CUE = re.compile(r"\bmy\s+name\s+is\b|\bname\s*:|\bcontact\s+is\b", re.IGNORECASE)
+_NAME_VALUE = re.compile(r"\b(?:my\s+name\s+is|name\s*:|contact\s+is)\s*([^,;\n]+)", re.IGNORECASE)
 _DATE_MENTION = re.compile(
     r"\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?"
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)|"
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
     r"jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
-    r"\s+\d{1,2}(?:st|nd|rd|th)?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b",
+    r"\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?|\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?)\b",
     re.IGNORECASE,
 )
 _CLOCK_TIME_MENTION = re.compile(
@@ -97,16 +98,104 @@ def is_appointment_status_query(message: str) -> bool:
     return bool(_STATUS_QUERY.search(message))
 
 
+def is_booking_cancellation(message: str) -> bool:
+    return bool(re.search(r"\b(?:cancel|abandon|stop)\b.{0,35}\b(?:my\s+)?(?:booking|appointment|request)\b|\b(?:cancel|abandon)\s+(?:it|this)\b", message, re.I))
+
+
+def _normalize_date(value: str) -> str | None:
+    value = value.strip().rstrip(".,")
+    value = re.sub(r"\b(\d{1,2})(st|nd|rd|th)\b", r"\1", value, flags=re.I)
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%d/%m/%Y", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%B %d", "%b %d", "%d %B", "%d %b"):
+        try:
+            parsed = datetime.strptime(value, fmt).date()
+            if "%Y" not in fmt:
+                parsed = parsed.replace(year=date.today().year)
+            return parsed.isoformat()
+        except ValueError:
+            continue
+    lowered = value.lower()
+    today = date.today()
+    if lowered == "today":
+        return today.isoformat()
+    if lowered == "tomorrow":
+        from datetime import timedelta
+        return (today + timedelta(days=1)).isoformat()
+    weekday = re.fullmatch(r"(?:next\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday)", lowered)
+    if weekday:
+        from datetime import timedelta
+        names = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+        delta = (names.index(weekday.group(1)) - today.weekday()) % 7 or 7
+        return (today + timedelta(days=delta)).isoformat()
+    return None
+
+
+def _normalize_time(value: str) -> str | None:
+    cleaned = value.strip().lower().replace(".", "")
+    for fmt in ("%I:%M%p", "%I%p", "%H:%M"):
+        try:
+            return datetime.strptime(cleaned.replace(" ", ""), fmt).strftime("%H:%M")
+        except ValueError:
+            continue
+    return None
+
+
+def validate_booking_fields(fields: dict) -> dict[str, str | None]:
+    name = fields.get("name")
+    email = fields.get("email")
+    normalized_name = re.sub(r"\s+", " ", name).strip() if isinstance(name, str) else None
+    if normalized_name and (len(normalized_name) < 2 or re.search(r"\d|@", normalized_name)):
+        normalized_name = None
+    normalized_email = email.strip().lower() if isinstance(email, str) else None
+    if normalized_email and not re.fullmatch(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", normalized_email, re.I):
+        normalized_email = None
+    return {
+        "name": normalized_name,
+        "email": normalized_email,
+        "date": _normalize_date(fields.get("date")) if fields.get("date") else None,
+        "time": _normalize_time(fields.get("time")) if fields.get("time") else None,
+    }
+
+
 def contains_booking_detail(message: str) -> bool:
     """Recognize a clearly labeled name or email sent as a booking detail."""
     return bool(
         _BOOKING_DETAIL.search(message)
+        or re.search(r"\b(?:my\s+name\s+is|contact\s+is|name\s*:|email\s*:|date\s*:|time\s*:|date\s+of\s+(?:the\s+)?appointment\s+is|at\s+)\b", message, re.I)
         or _DATE_MENTION.search(message)
         or _CLOCK_TIME_MENTION.search(message)
     )
 
 
-def extract_booking_fields(user_message: str) -> dict:
+def is_booking_reply(message: str, missing_fields: set[str]) -> bool:
+    """Accept explicit slot cues and concise standalone values for missing slots."""
+    if _NAME_VALUE.search(message):
+        return True
+    stripped = message.strip()
+    if re.match(r"^(?:my\s+)?(?:email|contact)\s*(?:is|:)", stripped, re.I):
+        return True
+    email_value = _EMAIL_MENTION.search(stripped)
+    if email_value and (stripped == email_value.group(0) or re.search(r"\b(?:email|contact)\b.{0,20}\b(?:is|:)", stripped, re.I)):
+        return True
+    if "date" in missing_fields and (
+        re.match(r"^(?:date(?:\s+of\s+(?:my\s+)?appointment)?|appointment\s+date)\s*(?:is|:)", stripped, re.I)
+        or bool(_DATE_MENTION.fullmatch(stripped))
+        or stripped.lower() in {"today", "tomorrow"}
+        or bool(re.fullmatch(r"(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)", stripped, re.I))
+    ):
+        return True
+    if "time" in missing_fields and (
+        re.match(r"^(?:appointment\s+)?time\s*(?:is|:)", stripped, re.I)
+        or bool(_CLOCK_TIME_MENTION.fullmatch(stripped))
+        or bool(re.fullmatch(r"at\s+(?:[0-2]?\d(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)|[01]?\d:[0-5]\d)", stripped, re.I))
+        or stripped.lower() in {"noon", "midnight"}
+    ):
+        return True
+    if "name" in missing_fields and bool(re.fullmatch(r"[A-Z][a-z]+(?:[ '-][A-Z][a-z]+){0,3}", stripped)):
+        return True
+    return False
+
+
+def extract_booking_fields(user_message: str, missing_fields: set[str] | None = None) -> dict[str, str | None]:
     """
     Extract explicitly stated booking fields from one message only.
 
@@ -123,54 +212,27 @@ def extract_booking_fields(user_message: str) -> dict:
         Dict: {"intent": bool, "name": str|None, "email": str|None,
                "date": str|None, "time": str|None}
     """
-    client = _get_groq()
-    response = client.chat.completions.create(
-        model=settings.GROQ_MODEL,
-        messages=[
-            # The actual single-turn LLM call is done from here 
-            {"role": "system", "content": _EXTRACTION_SYSTEM_PROMPT},
-            {"role": "user", "content": user_message},
-        ],
-        temperature=0.0,
-        max_tokens=150,
-    )
-
-    raw: str = response.choices[0].message.content.strip()
-    raw = re.sub(r"```json|```", "", raw).strip()
-
-    try:
-        result: dict = json.loads(raw)
-    except json.JSONDecodeError:
-        result = {}
-    if not isinstance(result, dict):
-        result = {}
-
-    # Never accept a slot the current message did not actually state. The LLM
-    # may normalize explicit dates/times, but it must not invent them.
-    message_lower = user_message.lower()
-    extracted_name = result.get("name")
-    extracted_email = result.get("email")
-    extracted_date = result.get("date")
-    extracted_time = result.get("time")
-    extracted_name = extracted_name.strip() if isinstance(extracted_name, str) else None
-    extracted_email = extracted_email.strip() if isinstance(extracted_email, str) else None
-    extracted_date = extracted_date.strip() if isinstance(extracted_date, str) else None
-    extracted_time = extracted_time.strip() if isinstance(extracted_time, str) else None
-
-    if extracted_name and extracted_name.lower() not in message_lower:
-        extracted_name = None
-    if extracted_email and extracted_email.lower() not in message_lower:
-        extracted_email = None
-    if extracted_date and not _DATE_MENTION.search(user_message):
-        extracted_date = None
-    if extracted_time and not _CLOCK_TIME_MENTION.search(user_message):
-        extracted_time = None
-
-    # Defensive defaults so callers never hit a KeyError
-    return {
-        "intent": bool(result.get("intent", False)),
-        "name": extracted_name,
-        "email": extracted_email,
-        "date": extracted_date,
-        "time": extracted_time,
-    }
+    fields: dict[str, str | None] = {"name": None, "email": None, "date": None, "time": None}
+    name_match = _NAME_VALUE.search(user_message)
+    if name_match:
+        fields["name"] = re.split(r"\b(?:email|date|time|appointment)\b", name_match.group(1), maxsplit=1, flags=re.I)[0].strip(" .")
+    elif missing_fields and "name" in missing_fields and len(user_message.split()) <= 5 and not re.search(r"[?@]|\b(?:what|why|how|summarize|explain|cancel|status)\b", user_message, re.I):
+        fields["name"] = user_message.strip(" .")
+    email_match = _EMAIL_MENTION.search(user_message)
+    if email_match:
+        fields["email"] = email_match.group(0)
+    date_match = _DATE_MENTION.search(user_message)
+    if date_match:
+        fields["date"] = date_match.group(0)
+    elif re.search(r"\b(?:today|tomorrow)\b", user_message, re.I):
+        fields["date"] = re.search(r"\b(?:today|tomorrow)\b", user_message, re.I).group(0)
+    elif re.search(r"\b(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", user_message, re.I):
+        fields["date"] = re.search(r"\b(?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b", user_message, re.I).group(0)
+    time_match = _CLOCK_TIME_MENTION.search(user_message)
+    if time_match:
+        fields["time"] = time_match.group(0)
+    elif missing_fields and "time" in missing_fields:
+        natural_time = re.search(r"\b(?:at\s+)?(?:noon|midnight)\b", user_message, re.I)
+        if natural_time:
+            fields["time"] = "12:00 PM" if natural_time.group(0).lower().strip() == "noon" else "12:00 AM"
+    return validate_booking_fields(fields)

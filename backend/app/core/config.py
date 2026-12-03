@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     QDRANT_API_KEY: str | None = None
     QDRANT_COLLECTION: str = "backend_rag_docs"
     ADMIN_API_KEY: str | None = None
+    LOG_SESSION_IDS: bool = False
+    ENVIRONMENT: str = "production"
     CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
     REDIS_URL: str = "redis://localhost:6379"
     DATABASE_URL: str = Field(

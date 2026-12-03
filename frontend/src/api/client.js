@@ -26,6 +26,14 @@ export async function checkHealth() {
   return handleResponse(res);
 }
 
+export async function createSession(idempotencyKey) {
+  const res = await fetch(apiUrl('/session'), {
+    method: 'POST',
+    headers: { 'Idempotency-Key': idempotencyKey },
+  });
+  return handleResponse(res);
+}
+
 /**
  * POST /ingest/upload — multipart upload with real progress events.
  * Uses XMLHttpRequest instead of fetch because fetch has no upload progress API.

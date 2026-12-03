@@ -160,6 +160,12 @@ The local frontend uses `http://localhost:8000` by default. Set `VITE_API_BASE_U
 
 Returns service status and a list of the two main API prefixes. Polled by the frontend's connection status indicator.
 
+### Anonymous Session API
+
+#### `POST /session`
+
+Requires an `Idempotency-Key` header containing a client-generated UUID v4. The endpoint returns a backend-generated UUID v4; Redis remembers the key-to-session result for 24 hours so retries after a lost response reuse the same ID. The frontend keeps one key until it receives the session, and starts with a fresh key only when **New conversation** is selected.
+
 ### Document Ingestion API
 
 #### `POST /ingest/upload`
@@ -199,7 +205,9 @@ Response:
 { "session_id": "active-session-id", "message": "What is the refund policy?" }
 ```
 
-The browser generates a high-entropy UUID v4 for a new conversation and stores it in localStorage. Refreshes retain it; **New conversation** creates a different ID. The ID is a bearer capability: anyone who obtains it can access that conversation's data. There is no login, and the server cannot verify whether two sessions belong to different people. Do not treat a display name or filename as ownership proof.
+When no saved session exists, the frontend calls `POST /session` for an opaque UUID v4 before showing chat or upload controls. The browser stores that ID in localStorage. Refreshes retain it; **New conversation** requests another ID. This is an anonymous browser/conversation session, not a verified user identity. The ID is a bearer capability: anyone who obtains it may access that session's data. There is no login, and the server cannot verify whether sessions belong to different people. Do not treat a display name or filename as ownership proof.
+
+The backend logs session creation with the full ID only when `ENVIRONMENT=development` or `LOG_SESSION_IDS=true`; otherwise it logs `[redacted]`. Local `.env.example` sets development mode for local testing. Keep production at `ENVIRONMENT=production` and `LOG_SESSION_IDS=false`. Enable the opt-in only in a trusted local environment because the ID grants access. Message contents, appointment details, and personal data are not logged. The browser retains an initialization idempotency key until success; Redis caches that mapping for 24 hours so a retried request returns the same ID. Redis is already required for chat memory and pending bookings.
 
 Each upload requires that session ID. Document metadata and every Qdrant chunk carry it, and retrieval always applies an exact session filter. A session can retrieve all of its own documents; an empty session gets no chunks. Appointment lookup is scoped the same way. localStorage is readable by JavaScript running on the page, so this design is not a substitute for authenticated accounts.
 
@@ -265,15 +273,7 @@ On first startup after deploying this version, the backend adds `documents.sessi
 
 During testing, the appointment-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
 
-The issue came from giving the LLM too much responsibility. Earlier versions replayed the full conversation history to the model and asked it to both extract booking fields and decide whether the booking was complete. Because the history also contained the assistant's own "I still need..." replies, the model could anchor on outdated missing-field messages instead of treating the latest user input as an update.
-
-The booking flow now separates model extraction from application state:
-
-- `booking.py` uses `extract_booking_fields()` to inspect only the current user message and return any fields present in that turn: `name`, `email`, `date`, and `time`.
-- `booking_state.py` stores the in-progress booking fields in Redis by `session_id`, with a 1-hour TTL for abandoned flows.
-- `conversation.py` merges newly extracted fields into the saved pending state, checks exactly which fields are still missing and only saves the booking to the configured SQL database once all required fields are present.
-
-This made the booking flow deterministic: the LLM extracts information, while Python owns memory, merging, validation and completion. As a result, users can now provide booking details naturally across multiple messages without the assistant losing or re-asking for already collected fields.
+The earlier root cause was routing every message through booking extraction whenever a Redis draft existed. Now an incomplete draft alone does not capture a turn: only a new booking request or a recognizable value for a missing field enters the booking flow. Deterministic parsing handles current-message name, email, date and time values; application code validates and normalizes values, merges valid corrections, and decides when to save. Status questions are answered from that session's saved appointment without discarding its draft. Say “cancel my booking” to explicitly abandon a draft. Pending state stays in Redis per session with its existing one-hour TTL. A completed valid appointment is saved once and the draft is cleared.
 
 ---
 
