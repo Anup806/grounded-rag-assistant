@@ -9,6 +9,7 @@ def save_document_metadata(
     file_type: str,
     chunk_strategy: str,
     total_chunks: int,
+    session_id: str,
 ) -> Document:
     """Persist document metadata after successful ingestion."""
     doc = Document(
@@ -16,6 +17,7 @@ def save_document_metadata(
         file_type=file_type,
         chunk_strategy=chunk_strategy,
         total_chunks=total_chunks,
+        session_id=session_id,
     )
     db.add(doc)
     db.commit()
@@ -60,10 +62,7 @@ def get_latest_booking_by_session_id(db: Session, session_id: str) -> Booking | 
     )
 
 
-def clear_bookings_by_session_id(db: Session, session_id: str) -> int:
-    """Delete appointment bookings for a specific session from the database."""
-    deleted_count = (
-        db.query(Booking).filter(Booking.session_id == session_id).delete(synchronize_session=False)
-    )
+def delete_all_bookings(db: Session) -> int:
+    deleted_count = db.query(Booking).delete(synchronize_session=False)
     db.commit()
     return deleted_count
