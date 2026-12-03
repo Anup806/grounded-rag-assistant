@@ -32,7 +32,8 @@ flowchart LR
         CHAT[POST /chat/message]
         HIST[GET /chat/history/id]
         CLR[POST /chat/clear]
-        BOOK[GET/DELETE /chat/bookings]
+        BOOK[GET /chat/bookings/session-id]
+        ADMIN[Admin-only GET/DELETE /chat/bookings]
     end
 
     QD[(Qdrant vector store)]
@@ -169,11 +170,13 @@ Upload a PDF or TXT file and ingest it into the RAG system.
 | -------- | ------ | -------- | --------------------- |
 | file     | File   | Yes      | PDF or TXT file       |
 | strategy | String | Yes      | `fixed` or `sentence` |
+| session_id | String | Yes | Active UUID v4 conversation capability |
 
 ```
 curl -X POST "http://localhost:8000/ingest/upload" `
   -F "file=@C:\path\to\document.pdf" `
-  -F "strategy=sentence"
+  -F "strategy=sentence" `
+  -F "session_id=YOUR-UUID-V4"
 ```
 
 Response:
@@ -193,10 +196,14 @@ Response:
 #### `POST /chat/message`
 
 ```
-{ "session_id": "optional-existing-session-id", "message": "What is the refund policy?" }
+{ "session_id": "active-session-id", "message": "What is the refund policy?" }
 ```
 
-If `session_id` is omitted, one is generated and returned. If the message contains complete appointment-booking details (name, email, date, time), the LLM extracts them and books the appointment instead of running retrieval.
+The browser generates a high-entropy UUID v4 for a new conversation and stores it in localStorage. Refreshes retain it; **New conversation** creates a different ID. The ID is a bearer capability: anyone who obtains it can access that conversation's data. There is no login, and the server cannot verify whether two sessions belong to different people. Do not treat a display name or filename as ownership proof.
+
+Each upload requires that session ID. Document metadata and every Qdrant chunk carry it, and retrieval always applies an exact session filter. A session can retrieve all of its own documents; an empty session gets no chunks. Appointment lookup is scoped the same way. localStorage is readable by JavaScript running on the page, so this design is not a substitute for authenticated accounts.
+
+If the message contains complete appointment-booking details (name, email, date, time), the LLM extracts them and books the appointment instead of running retrieval.
 
 Every message is screened before booking or retrieval. Prompt Guard checks for prompt attacks, then a safety classifier checks for requests to expose hidden instructions, secrets, personal data, model/provider identity, or dangerous instructions. RAG answers are safety-checked before they and their citations are returned. Unsafe content, or a failed safety check, returns `Sorry, I cannot help with that request.` with no sources. Set `GROQ_GUARD_MODEL` to select the Prompt Guard model; it defaults to `meta-llama/llama-prompt-guard-2-86m`.
 
@@ -229,13 +236,26 @@ Full conversation history for a session, from Redis.
 { "session_id": "abc-123-..." }
 ```
 
-#### `GET /chat/bookings`
+#### `GET /chat/bookings/{session_id}`
 
-All appointment bookings stored in the configured SQL database.
+Returns only the latest appointment for that session. The session ID is the bearer capability.
 
-#### `DELETE /chat/bookings/{session_id}`
+#### Developer appointments API
 
-Deletes **every** appointment tied to that `session_id` — there is no per-appointment delete endpoint. The frontend's Appointments tab groups rows by session for this reason, so the delete action matches what actually happens on the backend.
+Set a long random `ADMIN_API_KEY` only in the backend environment (Render secret or server `.env`). Admin routes fail closed if it is absent. Send it using `X-Admin-API-Key`; never put it in frontend code or browser storage:
+
+```sh
+curl -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/chat/bookings
+curl -X DELETE -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/chat/bookings
+```
+
+Protected `GET /chat/bookings` lists all appointments. Protected `DELETE /chat/bookings` explicitly deletes all appointments. Appointments do not expire automatically. The former unauthenticated all-bookings and arbitrary-session deletion routes have been removed.
+
+### Document retention and deployment
+
+Documents expire 24 hours after their upload timestamp. Cleanup removes Qdrant chunks and database metadata; uploaded source files are temporary and removed after ingestion, so no source file is retained. `python -m app.services.cleanup` runs one idempotent cleanup pass. The application does **not** run a scheduler itself. Configure a recurring Render Cron Job (for example, hourly) using the same backend image, database URL, Qdrant URL/key, and collection settings, with command `python -m app.services.cleanup`. Until that job is configured and succeeds, automatic expiration is not active. Verify by checking metadata and Qdrant points before and after the cleanup pass; verify that a recent document and all bookings remain.
+
+On first startup after deploying this version, the backend adds `documents.session_id` to an existing SQL table and labels old metadata with an empty owner. Legacy metadata is inaccessible to session retrieval. If Qdrant contains points without session ownership, startup recreates the configured collection and purges those vectors; back up first if that legacy content is needed. The migration does not delete appointment rows.
 
 ---
 
