@@ -18,6 +18,7 @@ class Document(Base):
     file_type: str = Column(String, nullable=False)
     chunk_strategy: str = Column(String, nullable=False)
     total_chunks: int = Column(Integer, nullable=False)
+    session_id: str = Column(String, nullable=False, index=True, default="")
     uploaded_at: datetime = Column(DateTime, default=datetime.utcnow)
 
 
