@@ -3,9 +3,9 @@ import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { sendMessage, getHistory, clearHistory } from '../api/client';
+import { sendMessage, getHistory } from '../api/client';
 
-export default function ChatPanel({ sessionId, onSessionChange }) {
+export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -16,6 +16,8 @@ export default function ChatPanel({ sessionId, onSessionChange }) {
   // Rehydrate history if a session already exists (e.g. after a page refresh)
   useEffect(() => {
     if (!sessionId) return;
+    setMessages([]);
+    setLastBooking(null);
     getHistory(sessionId)
       .then((data) => setMessages(data.history))
       .catch((err) => setError(err.message));
@@ -57,14 +59,7 @@ export default function ChatPanel({ sessionId, onSessionChange }) {
   }
 
   async function handleClear() {
-    if (sessionId) {
-      try {
-        await clearHistory(sessionId);
-      } catch (err) {
-        setError(err.message);
-        return;
-      }
-    }
+    onNewSession();
     setMessages([]);
     setLastBooking(null);
   }
@@ -74,10 +69,7 @@ export default function ChatPanel({ sessionId, onSessionChange }) {
       <div className="panel-header">
         <h2>Conversational RAG</h2>
         <div className="panel-header-actions">
-          <span className="session-pill">
-            {sessionId ? `Session: ${sessionId}` : 'No session yet'}
-          </span>
-          <button type="button" onClick={handleClear}>Clear</button>
+          <button type="button" onClick={handleClear}>New conversation</button>
         </div>
       </div>
 
