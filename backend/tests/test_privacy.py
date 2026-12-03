@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -10,6 +11,7 @@ from app.api import conversation, ingestion
 from app.db.database import get_db
 from app.db.models import Base, Booking, Document
 from app.main import app
+from app.main import log_session_created
 from app.services import cleanup, rag
 
 
@@ -84,3 +86,121 @@ def test_upload_rejects_missing_or_invalid_session():
     client = _client(_database())
     assert client.post("/ingest/upload", data={"strategy": "fixed"}).status_code == 422
     assert client.post("/ingest/upload", data={"strategy": "fixed", "session_id": "invalid"}).status_code == 422
+
+
+def test_booking_fields_are_normalized_from_each_message():
+    from app.services.booking import extract_booking_fields
+
+    assert extract_booking_fields("my name is Alex Smith") == {"name": "Alex Smith", "email": None, "date": None, "time": None}
+    assert extract_booking_fields("contact is Alex Smith") ["name"] == "Alex Smith"
+    assert extract_booking_fields("date of appointment is July 20, 2027") ["date"] == "2027-07-20"
+    assert extract_booking_fields("please use 3:30 pm") ["time"] == "15:30"
+
+
+def test_booking_pending_does_not_hijack_unrelated_turn(monkeypatch):
+    db = _database()
+    client = _client(db)
+    session_id = str(uuid4())
+    state = {"name": "Alex Smith", "email": None, "date": None, "time": None}
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(conversation, "append_to_history", lambda *args: None)
+    monkeypatch.setattr(conversation, "has_pending_booking", lambda _: True)
+    monkeypatch.setattr(conversation, "get_pending_booking", lambda _: state.copy())
+    monkeypatch.setattr(conversation, "is_appointment_booking_request", lambda _: False)
+    monkeypatch.setattr(conversation, "is_booking_reply", lambda *_: False)
+    monkeypatch.setattr(conversation, "generate_rag_response", lambda **_: {"answer": "Here is the summary.", "sources": []})
+    saved = []
+    monkeypatch.setattr(conversation, "save_pending_booking", lambda sid, value: saved.append(value))
+    response = client.post("/chat/message", json={"session_id": session_id, "message": "Summarize my document"})
+    assert response.json()["response"] == "Here is the summary."
+    assert not saved
+    assert state["name"] == "Alex Smith"
+
+
+def test_pending_booking_cancellation(monkeypatch):
+    db = _database()
+    client = _client(db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(conversation, "append_to_history", lambda *args: None)
+    monkeypatch.setattr(conversation, "has_pending_booking", lambda _: True)
+    monkeypatch.setattr(conversation, "get_pending_booking", lambda _: {"name": None, "email": None, "date": None, "time": None})
+    cleared = []
+    monkeypatch.setattr(conversation, "clear_pending_booking", cleared.append)
+    response = client.post("/chat/message", json={"session_id": str(uuid4()), "message": "cancel my booking"})
+    assert "cancelled" in response.json()["response"]
+    assert len(cleared) == 1
+
+
+def test_booking_flow_merges_corrections_and_saves_once(monkeypatch):
+    db = _database()
+    client = _client(db)
+    session_id = str(uuid4())
+    state = {"name": None, "email": None, "date": None, "time": None}
+    pending = {session_id: False}
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(conversation, "append_to_history", lambda *args: None)
+    monkeypatch.setattr(conversation, "is_appointment_status_query", lambda _: False)
+    monkeypatch.setattr(conversation, "is_booking_cancellation", lambda _: False)
+    monkeypatch.setattr(conversation, "get_pending_booking", lambda _: state.copy())
+    monkeypatch.setattr(conversation, "has_pending_booking", lambda _: pending[session_id])
+    monkeypatch.setattr(conversation, "is_booking_reply", lambda *_: True)
+    monkeypatch.setattr(conversation, "is_appointment_booking_request", lambda _: True)
+    monkeypatch.setattr(conversation, "extract_booking_fields", lambda msg, missing=None: msg)
+    def save_state(sid, value):
+        state.update(value)
+        pending[sid] = True
+    monkeypatch.setattr(conversation, "save_pending_booking", save_state)
+    monkeypatch.setattr(conversation, "clear_pending_booking", lambda sid: pending.update({sid: False}))
+    saved = []
+    original_save = conversation.save_booking
+    def counted_save(**kwargs):
+        saved.append(kwargs.copy())
+        return original_save(**kwargs)
+    monkeypatch.setattr(conversation, "save_booking", counted_save)
+
+    turns = [
+        {"name": "Alex Smith"},
+        {"name": "Alexandra Smith"},
+        {"email": "alex@example.com"},
+        {"date": "2027-07-20"},
+        {"time": "15:30"},
+    ]
+    # Each extraction result represents independently validated current-message fields.
+    for fields in turns:
+        monkeypatch.setattr(conversation, "extract_booking_fields", lambda _msg, missing=None, f=fields: f)
+        response = client.post("/chat/message", json={"session_id": session_id, "message": "booking detail"})
+    assert len(saved) == 1
+    assert response.json()["booking"]["name"] == "Alexandra Smith"
+    assert not pending[session_id]
+
+
+def test_new_session_endpoint_returns_uuid4(monkeypatch):
+    class FakeRedis:
+        values = {}
+        def get(self, key): return self.values.get(key)
+        def set(self, key, value, nx=False, ex=None):
+            if nx and key in self.values: return False
+            self.values[key] = value
+            return True
+    from app import main
+    monkeypatch.setattr(main, "_session_redis", FakeRedis())
+    client = _client(_database())
+    init_key = str(uuid4())
+    response = client.post("/session", headers={"Idempotency-Key": init_key})
+    assert response.status_code == 200
+    assert uuid4().__class__(response.json()["session_id"]).version == 4
+    retry = client.post("/session", headers={"Idempotency-Key": init_key})
+    assert retry.json() == response.json()
+
+
+def test_session_logging_redacts_outside_development(monkeypatch, caplog):
+    session_id = str(uuid4())
+    from app.main import settings
+    caplog.set_level(logging.INFO, logger="app.main")
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "LOG_SESSION_IDS", False)
+    log_session_created(session_id)
+    assert session_id not in caplog.text
+    monkeypatch.setattr(settings, "ENVIRONMENT", "development")
+    log_session_created(session_id)
+    assert session_id in caplog.text

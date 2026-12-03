@@ -69,6 +69,7 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
       <div className="panel-header">
         <h2>Conversational RAG</h2>
         <div className="panel-header-actions">
+          <span className="session-pill">Session ID: {sessionId}</span>
           <button type="button" onClick={handleClear}>New conversation</button>
         </div>
       </div>

@@ -13,7 +13,7 @@ const TABS = [
 
 export default function App() {
   const [tab, setTab] = useState('chat');
-  const { sessionId, persistSession, startNewSession } = useSession();
+  const { sessionId, persistSession, startNewSession, sessionError } = useSession();
 
   return (
     <main className="page-shell">
@@ -42,9 +42,12 @@ export default function App() {
         ))}
       </nav>
 
-      {tab === 'chat' && <ChatPanel sessionId={sessionId} onSessionChange={persistSession} onNewSession={startNewSession} />}
-      {tab === 'upload' && <UploadPanel sessionId={sessionId} />}
-      {tab === 'bookings' && <BookingsPanel sessionId={sessionId} />}
+      {sessionError && <p className="error-text">Could not start an anonymous conversation: {sessionError}</p>}
+
+      {!sessionId && !sessionError && <p className="empty-state">Starting anonymous conversation…</p>}
+      {sessionId && tab === 'chat' && <ChatPanel sessionId={sessionId} onSessionChange={persistSession} onNewSession={startNewSession} />}
+      {sessionId && tab === 'upload' && <UploadPanel sessionId={sessionId} />}
+      {sessionId && tab === 'bookings' && <BookingsPanel sessionId={sessionId} />}
     </main>
   );
 }

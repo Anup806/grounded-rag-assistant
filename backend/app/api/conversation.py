@@ -1,4 +1,3 @@
-import uuid
 import secrets
 
 from fastapi import APIRouter, Depends, Header, HTTPException
@@ -15,10 +14,11 @@ from app.db.crud import (
 )
 from app.db.database import get_db
 from app.services.booking import (
-    contains_booking_detail,
     extract_booking_fields,
     is_appointment_booking_request,
     is_appointment_status_query,
+    is_booking_cancellation,
+    is_booking_reply,
 )
 from app.services.booking_state import (
     clear_pending_booking,
@@ -45,7 +45,7 @@ def require_admin(x_admin_api_key: str | None = Header(default=None)) -> None:
 
 
 class ChatRequest(BaseModel):
-    session_id: str | None = None
+    session_id: str
     message: str
 
 
@@ -70,10 +70,9 @@ async def chat_message(
       and generates a grounded answer, which is checked before returning it.
 
     Conversation history is stored in Redis per session_id.
-    A new session_id is auto-generated if one is not provided.
+    A new session_id is created by POST /session and supplied by the browser.
     """
-    # Auto-generate session_id when not supplied by the caller
-    session_id: str = request.session_id or str(uuid.uuid4())
+    session_id = request.session_id
 
     # Guard the raw user message before it reaches the booking extractor,
     # conversation history, retrieval, or the response model.
@@ -90,8 +89,17 @@ async def chat_message(
     pending: dict[str, str | None] = get_pending_booking(session_id)
     has_pending_flow = has_pending_booking(session_id)
 
+    if is_booking_cancellation(request.message):
+        if has_pending_flow:
+            clear_pending_booking(session_id)
+            response_text = "The pending appointment request was cancelled."
+        else:
+            response_text = "There is no pending appointment request to cancel."
+        append_to_history(session_id, request.message, response_text)
+        return {"session_id": session_id, "response": response_text, "booking": None, "sources": []}
+
     # Status answers come from persisted database rows, never from the RAG LLM.
-    if is_appointment_status_query(request.message) and not has_pending_flow:
+    if is_appointment_status_query(request.message):
         saved_booking = get_latest_booking_by_session_id(db, session_id)
         if saved_booking:
             saved_booking_data = {
@@ -121,11 +129,12 @@ async def chat_message(
     # that was causing the model to anchor on its own previous "still need"
     # replies). Python merges the result into whatever was already collected
     # for this session and deterministically checks completeness.
-    booking_turn = (
-        has_pending_flow
-        or is_appointment_booking_request(request.message)
-        or contains_booking_detail(request.message)
-    )
+    explicit_booking_request = is_appointment_booking_request(request.message)
+    missing_slots = {field for field in _BOOKING_FIELDS if not pending.get(field)}
+    booking_reply = has_pending_flow and is_booking_reply(request.message, missing_slots)
+    extracted = extract_booking_fields(request.message, missing_slots) if explicit_booking_request or booking_reply else {}
+    has_detail = any(extracted.get(field) for field in _BOOKING_FIELDS)
+    booking_turn = explicit_booking_request or booking_reply or (has_detail and all(extracted.get(field) for field in _BOOKING_FIELDS))
 
     booking_confirmed: dict | None = None
     # Citations only ever come from an actual RAG lookup — a booking-flow
@@ -133,23 +142,21 @@ async def chat_message(
     sources: list[dict] = []
 
     if booking_turn:
-        extracted: dict = extract_booking_fields(request.message)
-        # Merge: a newly-extracted field overwrites/fills the pending slot;
-        # otherwise keep whatever was already collected.
+        # A valid newly extracted field corrects the prior value. Invalid or
+        # absent fields do not erase previously valid data.
         merged: dict[str, str | None] = {
-            field: extracted[field] or pending[field] for field in _BOOKING_FIELDS
+            field: extracted.get(field) or pending[field] for field in _BOOKING_FIELDS
         }
         missing: list[str] = [f for f in _BOOKING_FIELDS if not merged[f]]
 
         if not missing:
-            # All four fields present — save and confirm
-            booking = save_booking(
-                db=db,
-                session_id=session_id,
-                name=merged["name"],
-                email=merged["email"],
-                date=merged["date"],
-                time=merged["time"],
+            # Save once. A retry after a completed turn cannot create a duplicate.
+            existing = get_latest_booking_by_session_id(db, session_id)
+            booking = existing if existing and all(
+                getattr(existing, field) == merged[field] for field in _BOOKING_FIELDS
+            ) else save_booking(
+                db=db, session_id=session_id, name=merged["name"], email=merged["email"],
+                date=merged["date"], time=merged["time"],
             )
             clear_pending_booking(session_id)
             response_text = (
@@ -165,8 +172,8 @@ async def chat_message(
             # Still incomplete — persist progress and ask for what's left
             save_pending_booking(session_id, merged)
             response_text = (
-                f"To book an appointment I still need: {', '.join(missing)}. "
-                "Please provide the missing information."
+                f"To book an appointment I still need valid: {', '.join(missing)}. "
+                "Please provide the missing information, or say ‘cancel booking’ to abandon it."
             )
 
     else:
