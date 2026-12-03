@@ -13,7 +13,7 @@ from qdrant_client.http.exceptions import ResponseHandlingException
 from app.api import conversation, ingestion
 from app.core.config import settings
 from app.db.database import create_tables
-from app.services.vector_store import ensure_collection
+from app.services.vector_store import reset_collection_for_privacy_migration
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,9 @@ async def lifespan(app: FastAPI):
     - Ensure Qdrant collection exists (idempotent)
     """
     _ensure_nltk_tokenizers()
-    create_tables()
+    legacy_documents = create_tables()
     try:
-        ensure_collection()
+        reset_collection_for_privacy_migration(force=legacy_documents)
     except ResponseHandlingException as exc:
         logger.warning("Skipping Qdrant collection initialization during startup: %s", exc)
     yield
