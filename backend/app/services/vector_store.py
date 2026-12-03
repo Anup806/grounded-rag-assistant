@@ -1,7 +1,7 @@
 import uuid
 
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, PointStruct, VectorParams
 
 from app.core.config import settings
 
@@ -37,11 +37,28 @@ def ensure_collection() -> None:
         )
 
 
+def reset_collection_for_privacy_migration(force: bool = False) -> None:
+    """Drop legacy unowned vectors before serving session-isolated retrieval."""
+    client = _get_client()
+    names = [c.name for c in client.get_collections().collections]
+    if settings.QDRANT_COLLECTION not in names:
+        ensure_collection()
+        return
+    if force:
+        client.delete_collection(settings.QDRANT_COLLECTION)
+        client.create_collection(
+            collection_name=settings.QDRANT_COLLECTION,
+            vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
+        )
+
+
 def store_chunks(
     chunks: list[str],
     embeddings: list[list[float]],
     document_id: int,
     filename: str,
+    session_id: str,
+    uploaded_at: str,
 ) -> int:
     """
     Upsert text chunks and their embeddings into Qdrant.
@@ -66,6 +83,8 @@ def store_chunks(
                 "text": chunk,
                 "document_id": document_id,
                 "filename": filename,
+                "session_id": session_id,
+                "uploaded_at": uploaded_at,
             },
         )
         for chunk, embedding in zip(chunks, embeddings)
@@ -77,6 +96,7 @@ def store_chunks(
 
 def search_similar(
     query_embedding: list[float],
+    session_id: str,
     top_k: int = 5,
 ) -> list[dict]:
     """
@@ -94,6 +114,7 @@ def search_similar(
         collection_name=settings.QDRANT_COLLECTION,
         query_vector=query_embedding,
         limit=top_k,
+        query_filter=Filter(must=[FieldCondition(key="session_id", match=MatchValue(value=session_id))]),
     )
     return [
         {
@@ -103,3 +124,21 @@ def search_similar(
         }
         for hit in results
     ]
+
+
+def delete_document_vectors(document_id: int) -> None:
+    """Idempotently delete all chunks for a document."""
+    client = _get_client()
+    names = [c.name for c in client.get_collections().collections]
+    if settings.QDRANT_COLLECTION not in names:
+        return
+    client.delete(
+        collection_name=settings.QDRANT_COLLECTION,
+        points_selector=Filter(must=[FieldCondition(key="document_id", match=MatchValue(value=document_id))]),
+        wait=True,
+    )
+
+
+def purge_legacy_vectors() -> None:
+    """Legacy collection is purged by the one-time startup migration."""
+    return None
