@@ -1,12 +1,14 @@
 import uuid
+import secrets
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from qdrant_client.http.exceptions import ResponseHandlingException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.db.crud import (
-    clear_bookings_by_session_id,
+    delete_all_bookings,
     get_all_bookings,
     get_latest_booking_by_session_id,
     save_booking,
@@ -25,12 +27,18 @@ from app.services.booking_state import (
     save_pending_booking,
 )
 from app.services.guardrails import GUARD_REFUSAL, is_unsafe_user_input
-from app.services.memory import append_to_history, clear_history, get_chat_history
+from app.services.memory import append_to_history, get_chat_history
 from app.services.rag import generate_rag_response
 
 _BOOKING_FIELDS: tuple[str, ...] = ("name", "email", "date", "time")
 
 router = APIRouter(prefix="/chat", tags=["Conversational RAG"])
+
+
+def require_admin(x_admin_api_key: str | None = Header(default=None)) -> None:
+    expected = settings.ADMIN_API_KEY
+    if not expected or not x_admin_api_key or not secrets.compare_digest(x_admin_api_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid admin credentials.")
 
 
 # ── Request / Response schemas ──────────────────────────────────────────────
@@ -39,10 +47,6 @@ router = APIRouter(prefix="/chat", tags=["Conversational RAG"])
 class ChatRequest(BaseModel):
     session_id: str | None = None
     message: str
-
-
-class ClearRequest(BaseModel):
-    session_id: str
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -201,31 +205,20 @@ async def get_history(session_id: str) -> dict:
     """
     history = get_chat_history(session_id)
     return {
-        "session_id": session_id,
         "total_messages": len(history),
         "history": history,
     }
 
 
-@router.post("/clear", summary="Clear conversation and pending appointment for a session")
-async def clear_session(request: ClearRequest) -> dict:
-    """
-    Delete conversation history and any in-progress appointment stored in Redis.
-
-    Args:
-        session_id: The session identifier to clear.
-    """
-    clear_history(request.session_id)
-    clear_pending_booking(request.session_id)
-    return {
-        "message": (
-            f"Conversation history and pending appointment cleared for session "
-            f"'{request.session_id}'."
-        )
-    }
+@router.get("/bookings/{session_id}", summary="Get appointment for this chat session")
+async def get_session_booking(session_id: str, db: Session = Depends(get_db)) -> dict:
+    booking = get_latest_booking_by_session_id(db, session_id)
+    if not booking:
+        return {"booking": None}
+    return {"booking": {"id": booking.id, "name": booking.name, "date": booking.date, "time": booking.time}}
 
 
-@router.get("/bookings", summary="List all appointment bookings")
+@router.get("/bookings", summary="List all appointment bookings", dependencies=[Depends(require_admin)])
 async def list_bookings(db: Session = Depends(get_db)) -> dict:
     """Return all appointment bookings stored in the SQLite database."""
     bookings = get_all_bookings(db)
@@ -246,12 +239,11 @@ async def list_bookings(db: Session = Depends(get_db)) -> dict:
     }
 
 
-@router.delete("/bookings/{session_id}", summary="Delete bookings for a session")
-async def clear_bookings(session_id: str, db: Session = Depends(get_db)) -> dict:
-    """Remove appointment bookings stored in SQLite for one session only."""
-    deleted_count = clear_bookings_by_session_id(db, session_id)
+@router.delete("/bookings", summary="Delete all appointments", dependencies=[Depends(require_admin)])
+async def clear_bookings(db: Session = Depends(get_db)) -> dict:
+    """Developer-only deletion of all persisted appointments."""
+    deleted_count = delete_all_bookings(db)
     return {
-        "message": f"Appointment bookings for session '{session_id}' were deleted.",
-        "session_id": session_id,
+        "message": "Appointments were deleted.",
         "deleted_count": deleted_count,
     }
