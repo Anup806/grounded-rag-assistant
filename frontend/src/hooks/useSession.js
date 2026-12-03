@@ -11,7 +11,14 @@ const STORAGE_KEY = 'rag_session_id';
  * A production version with real auth would issue this as an httpOnly cookie instead.
  */
 export function useSession() {
-  const [sessionId, setSessionId] = useState(() => localStorage.getItem(STORAGE_KEY));
+  const [sessionId, setSessionId] = useState(() => {
+    let id = localStorage.getItem(STORAGE_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(STORAGE_KEY, id);
+    }
+    return id;
+  });
 
   const persistSession = useCallback((id) => {
     localStorage.setItem(STORAGE_KEY, id);
@@ -19,8 +26,9 @@ export function useSession() {
   }, []);
 
   const startNewSession = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    setSessionId(null);
+    const id = crypto.randomUUID();
+    localStorage.setItem(STORAGE_KEY, id);
+    setSessionId(id);
   }, []);
 
   return { sessionId, persistSession, startNewSession };
