@@ -6,7 +6,7 @@ const STRATEGIES = [
   { value: 'fixed', label: 'Fixed (500 chars, 50 overlap)' },
 ];
 
-export default function UploadPanel() {
+export default function UploadPanel({ sessionId }) {
   const [file, setFile] = useState(null);
   const [strategy, setStrategy] = useState('sentence');
   const [status, setStatus] = useState('idle'); // idle | uploading | done | error
@@ -24,7 +24,7 @@ export default function UploadPanel() {
     setResult(null);
 
     try {
-      const data = await uploadDocument(file, strategy, setProgress);
+      const data = await uploadDocument(file, strategy, sessionId, setProgress);
       setResult(data);
       setStatus('done');
     } catch (err) {
