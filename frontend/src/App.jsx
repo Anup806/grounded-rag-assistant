@@ -8,12 +8,12 @@ import { useSession } from './hooks/useSession';
 const TABS = [
   { id: 'chat', label: 'Chat' },
   { id: 'upload', label: 'Upload' },
-  { id: 'bookings', label: 'Appointments' },
+  { id: 'bookings', label: 'My appointment' },
 ];
 
 export default function App() {
   const [tab, setTab] = useState('chat');
-  const { sessionId, persistSession } = useSession();
+  const { sessionId, persistSession, startNewSession } = useSession();
 
   return (
     <main className="page-shell">
@@ -24,8 +24,8 @@ export default function App() {
         </div>
         <h1>RAG Console</h1>
         <p>
-          Upload documents, chat with the RAG assistant, and manage appointment bookings
-          against your connected FastAPI backend.
+          Upload documents and chat with the RAG assistant. Documents and appointments
+          belong to this anonymous conversation.
         </p>
       </section>
 
@@ -42,9 +42,9 @@ export default function App() {
         ))}
       </nav>
 
-      {tab === 'chat' && <ChatPanel sessionId={sessionId} onSessionChange={persistSession} />}
-      {tab === 'upload' && <UploadPanel />}
-      {tab === 'bookings' && <BookingsPanel />}
+      {tab === 'chat' && <ChatPanel sessionId={sessionId} onSessionChange={persistSession} onNewSession={startNewSession} />}
+      {tab === 'upload' && <UploadPanel sessionId={sessionId} />}
+      {tab === 'bookings' && <BookingsPanel sessionId={sessionId} />}
     </main>
   );
 }
