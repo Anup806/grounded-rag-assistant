@@ -30,11 +30,12 @@ export async function checkHealth() {
  * POST /ingest/upload — multipart upload with real progress events.
  * Uses XMLHttpRequest instead of fetch because fetch has no upload progress API.
  */
-export function uploadDocument(file, strategy, onProgress) {
+export function uploadDocument(file, strategy, sessionId, onProgress) {
   return new Promise((resolve, reject) => {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('strategy', strategy);
+    formData.append('session_id', sessionId);
 
     const xhr = new XMLHttpRequest();
     xhr.open('POST', apiUrl('/ingest/upload'));
@@ -97,19 +98,7 @@ export async function clearHistory(sessionId) {
   return handleResponse(res);
 }
 
-/**
- * GET /chat/bookings
- */
-export async function getBookings() {
-  const res = await fetch(apiUrl('/chat/bookings'));
-  return handleResponse(res);
-}
-
-/**
- * DELETE /chat/bookings/{session_id}
- * Note: this deletes every booking tied to that session_id, not a single row.
- */
-export async function deleteBookingsBySession(sessionId) {
-  const res = await fetch(apiUrl(`/chat/bookings/${sessionId}`), { method: 'DELETE' });
+export async function getBookings(sessionId) {
+  const res = await fetch(apiUrl(`/chat/bookings/${sessionId}`));
   return handleResponse(res);
 }
