@@ -1,44 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getBookings, deleteBookingsBySession } from '../api/client';
+import { getBookings } from '../api/client';
 
-// The backend deletes bookings by session_id, not by individual booking id
-// (DELETE /chat/bookings/{session_id} removes every booking tied to that session).
-// Grouping the UI by session makes the delete action honest about what it removes,
-// instead of a per-row delete button that would silently take out sibling rows too.
-function groupBySession(bookings) {
-  const map = new Map();
-  for (const b of bookings) {
-    if (!map.has(b.session_id)) map.set(b.session_id, []);
-    map.get(b.session_id).push(b);
-  }
-  return Array.from(map.entries());
-}
-
-export default function BookingsPanel() {
-  const [bookings, setBookings] = useState([]);
+export default function BookingsPanel({ sessionId }) {
+  const [booking, setBooking] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
   const load = useCallback(() => {
     setLoading(true);
-    getBookings()
-      .then((data) => setBookings(data.bookings))
+    getBookings(sessionId)
+      .then((data) => setBooking(data.booking))
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [sessionId]);
 
   useEffect(() => { load(); }, [load]);
-
-  async function handleDeleteSession(sessionId) {
-    try {
-      await deleteBookingsBySession(sessionId);
-      load();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  const groups = groupBySession(bookings);
 
   return (
     <section className="panel">
@@ -49,29 +25,8 @@ export default function BookingsPanel() {
 
       {loading && <p className="empty-state">Loading…</p>}
       {error && <p className="error-text">{error}</p>}
-      {!loading && groups.length === 0 && <p className="empty-state">No appointments yet.</p>}
-
-      <div className="bookings-table">
-        {groups.map(([sessionId, group]) => (
-          <div className="booking-group" key={sessionId}>
-            <div className="booking-group-header">
-              <span className="session-pill">Session: {sessionId}</span>
-              <button type="button" onClick={() => handleDeleteSession(sessionId)}>
-                Delete all ({group.length})
-              </button>
-            </div>
-            {group.map((b) => (
-              <div className="booking-row" key={b.id}>
-                <div>
-                  <strong>{b.name}</strong>
-                  <span className="booking-meta">{b.email}</span>
-                </div>
-                <span>{b.date} · {b.time}</span>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
+      {!loading && !booking && <p className="empty-state">No appointment for this conversation.</p>}
+      {booking && <div className="booking-row"><strong>{booking.name}</strong><span>{booking.date} · {booking.time}</span></div>}
     </section>
   );
 }
