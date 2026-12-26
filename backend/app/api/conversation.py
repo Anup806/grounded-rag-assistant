@@ -1,14 +1,9 @@
-import secrets
-
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from qdrant_client.http.exceptions import ResponseHandlingException
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.db.crud import (
-    delete_all_bookings,
-    get_all_bookings,
     get_latest_booking_by_session_id,
     save_booking,
 )
@@ -33,12 +28,6 @@ from app.services.rag import generate_rag_response
 _BOOKING_FIELDS: tuple[str, ...] = ("name", "email", "date", "time")
 
 router = APIRouter(prefix="/chat", tags=["Conversational RAG"])
-
-
-def require_admin(x_admin_api_key: str | None = Header(default=None)) -> None:
-    expected = settings.ADMIN_API_KEY
-    if not expected or not x_admin_api_key or not secrets.compare_digest(x_admin_api_key, expected):
-        raise HTTPException(status_code=401, detail="Invalid admin credentials.")
 
 
 # ── Request / Response schemas ──────────────────────────────────────────────
@@ -223,34 +212,3 @@ async def get_session_booking(session_id: str, db: Session = Depends(get_db)) ->
     if not booking:
         return {"booking": None}
     return {"booking": {"id": booking.id, "name": booking.name, "date": booking.date, "time": booking.time}}
-
-
-@router.get("/bookings", summary="List all appointment bookings", dependencies=[Depends(require_admin)])
-async def list_bookings(db: Session = Depends(get_db)) -> dict:
-    """Return all appointment bookings stored in the SQLite database."""
-    bookings = get_all_bookings(db)
-    return {
-        "total": len(bookings),
-        "bookings": [
-            {
-                "id": b.id,
-                "session_id": b.session_id,
-                "name": b.name,
-                "email": b.email,
-                "date": b.date,
-                "time": b.time,
-                "created_at": str(b.created_at),
-            }
-            for b in bookings
-        ],
-    }
-
-
-@router.delete("/bookings", summary="Delete all appointments", dependencies=[Depends(require_admin)])
-async def clear_bookings(db: Session = Depends(get_db)) -> dict:
-    """Developer-only deletion of all persisted appointments."""
-    deleted_count = delete_all_bookings(db)
-    return {
-        "message": "Appointments were deleted.",
-        "deleted_count": deleted_count,
-    }

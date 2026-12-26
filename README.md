@@ -19,7 +19,7 @@ A full-stack Retrieval-Augmented Generation (RAG) assistant for uploading docume
 - Screen incoming messages for prompt attacks and unsafe content, and check generated answers before returning them.
 - Collect appointment details across turns, validate and merge them, save complete appointments, report appointment status, and allow cancellation of an incomplete booking. The app stores appointments but does not send confirmation emails.
 - Display upload progress, backend connection status, chat answers and citations, and session appointment details in the React UI.
-- Expose protected administrator endpoints to list or explicitly delete all appointments.
+- Expose protected administrator endpoints to review and delete individual chat histories and appointments.
 - Expire uploaded document metadata and Qdrant chunks after 24 hours when the documented cleanup command is run by a configured scheduler. The app does not run that scheduler itself.
 - Run locally with Docker Compose or deploy the frontend and backend as separate services with configured environment variables.
 
@@ -57,9 +57,8 @@ flowchart LR
         ING[POST /ingest/upload]
         CHAT[POST /chat/message]
         HIST[GET /chat/history/id]
-        CLR[POST /chat/clear]
         BOOK[GET /chat/bookings/session-id]
-        ADMIN[Admin-only GET/DELETE /chat/bookings]
+        ADMIN[Admin-only /admin/sessions and /admin/bookings]
     end
 
     QD[(Qdrant vector store)]
@@ -264,26 +263,24 @@ Every message is screened before booking or retrieval. Prompt Guard checks for p
 
 Full conversation history for a session, from Redis.
 
-#### `POST /chat/clear`
-
-```
-{ "session_id": "abc-123-..." }
-```
-
 #### `GET /chat/bookings/{session_id}`
 
 Returns only the latest appointment for that session. The session ID is the bearer capability.
 
-#### Developer appointments API
+#### Admin API
 
-Set a long random `ADMIN_API_KEY` only in the backend environment (Render secret or server `.env`). Admin routes fail closed if it is absent. Send it using `X-Admin-API-Key`; never put it in frontend code or browser storage:
+Set a long random `ADMIN_API_KEY` only in the backend environment (Render secret or server `.env`). Admin routes fail closed if it is absent. Send it using `X-Admin-API-Key`; never put it in frontend code or browser storage. Listing endpoints do not need a session ID:
 
 ```sh
-curl -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/chat/bookings
-curl -X DELETE -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/chat/bookings
+curl -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/admin/sessions
+curl -X DELETE -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/admin/sessions/SESSION_ID
+curl -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/admin/bookings
+curl -X DELETE -H "X-Admin-API-Key: $ADMIN_API_KEY" https://your-backend.example/admin/bookings/BOOKING_ID
 ```
 
-Protected `GET /chat/bookings` lists all appointments. Protected `DELETE /chat/bookings` explicitly deletes all appointments. Appointments do not expire automatically. The former unauthenticated all-bookings and arbitrary-session deletion routes have been removed.
+`GET /admin/sessions` returns each stored chat history with its session ID. `DELETE /admin/sessions/{session_id}` deletes only that session's Redis chat history. `GET /admin/bookings` returns appointments with their booking and session IDs; `DELETE /admin/bookings/{booking_id}` deletes exactly one appointment. These administrator endpoints are grouped under the `Admin` OpenAPI tag and require only the admin key for listing; a target ID is required when deleting one item. Appointments do not expire automatically.
+
+An anonymous session ID is a random, opaque conversation identifier used to isolate a browser's uploaded documents, retrieved vectors, Redis history, and appointment lookup. It is not an account ID or verified identity. It is a bearer capability, so anyone who obtains it can access that session's user-facing data; administrator routes use the separate `ADMIN_API_KEY` instead.
 
 ### Document retention and deployment
 

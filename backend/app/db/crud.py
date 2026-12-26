@@ -62,7 +62,11 @@ def get_latest_booking_by_session_id(db: Session, session_id: str) -> Booking | 
     )
 
 
-def delete_all_bookings(db: Session) -> int:
-    deleted_count = db.query(Booking).delete(synchronize_session=False)
+def delete_booking_by_id(db: Session, booking_id: int) -> bool:
+    """Delete one appointment by its database ID."""
+    booking = db.get(Booking, booking_id)
+    if booking is None:
+        return False
+    db.delete(booking)
     db.commit()
-    return deleted_count
+    return True

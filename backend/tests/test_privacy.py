@@ -7,12 +7,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.api import conversation, ingestion
+from app.api import admin, conversation, ingestion
 from app.db.database import get_db
 from app.db.models import Base, Booking, Document
 from app.main import app
 from app.main import log_session_created
-from app.services import cleanup, rag
+from app.services import cleanup, memory, rag
 
 
 def _client(db_session):
@@ -53,14 +53,66 @@ def test_session_booking_is_scoped_and_admin_requires_secret(monkeypatch):
         Booking(session_id="session-b", name="B", email="b@x", date="tomorrow", time="10"),
     ])
     db.commit()
-    monkeypatch.setattr(conversation.settings, "ADMIN_API_KEY", "test-secret")
+    monkeypatch.setattr(admin.settings, "ADMIN_API_KEY", "test-secret")
     client = _client(db)
     own = client.get("/chat/bookings/session-a")
     assert own.status_code == 200 and own.json()["booking"]["name"] == "A"
-    assert client.get("/chat/bookings").status_code == 401
-    assert client.get("/chat/bookings", headers={"X-Admin-API-Key": "wrong"}).status_code == 401
-    assert client.get("/chat/bookings", headers={"X-Admin-API-Key": "test-secret"}).json()["total"] == 2
-    assert client.delete("/chat/bookings", headers={"X-Admin-API-Key": "test-secret"}).json()["deleted_count"] == 2
+    assert client.get("/admin/bookings").status_code == 401
+    assert client.get("/admin/bookings", headers={"X-Admin-API-Key": "wrong"}).status_code == 401
+    response = client.get("/admin/bookings", headers={"X-Admin-API-Key": "test-secret"})
+    assert response.json()["total"] == 2
+    assert response.json()["bookings"][0]["session_id"] in {"session-a", "session-b"}
+    deleted = client.delete(
+        f"/admin/bookings/{db.query(Booking).first().id}",
+        headers={"X-Admin-API-Key": "test-secret"},
+    )
+    assert deleted.status_code == 200
+    assert db.query(Booking).count() == 1
+    assert client.delete("/admin/bookings/999", headers={"X-Admin-API-Key": "test-secret"}).status_code == 404
+
+
+def test_admin_lists_and_deletes_session_histories_without_session_query(monkeypatch):
+    monkeypatch.setattr(admin.settings, "ADMIN_API_KEY", "test-secret")
+    histories = [
+        {"session_id": "session-a", "history": [{"role": "user", "content": "hello"}]},
+        {"session_id": "session-b", "history": [{"role": "assistant", "content": "hi"}]},
+    ]
+    deleted_sessions = []
+    monkeypatch.setattr(admin, "list_chat_histories", lambda: histories)
+    monkeypatch.setattr(admin, "clear_history", lambda session_id: deleted_sessions.append(session_id) or 1)
+    client = _client(_database())
+    headers = {"X-Admin-API-Key": "test-secret"}
+
+    response = client.get("/admin/sessions", headers=headers)
+    assert response.status_code == 200
+    assert response.json() == {"total": 2, "sessions": histories}
+    assert client.get("/admin/sessions").status_code == 401
+
+    deleted = client.delete("/admin/sessions/session-a", headers=headers)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True
+    assert deleted_sessions == ["session-a"]
+
+
+def test_list_chat_histories_includes_session_ids(monkeypatch):
+    class FakeRedis:
+        values = {
+            "chat:session-a": '[{"role":"user","content":"hello"}]',
+            "chat:session-b": '[{"role":"assistant","content":"hi"}]',
+        }
+
+        def scan_iter(self, match):
+            assert match == "chat:*"
+            return iter(self.values)
+
+        def get(self, key):
+            return self.values[key]
+
+    monkeypatch.setattr(memory, "_get_redis", lambda: FakeRedis())
+    assert memory.list_chat_histories() == [
+        {"session_id": "session-a", "history": [{"role": "user", "content": "hello"}]},
+        {"session_id": "session-b", "history": [{"role": "assistant", "content": "hi"}]},
+    ]
 
 
 def test_cleanup_deletes_only_expired_and_retries(monkeypatch):

@@ -94,18 +94,6 @@ export async function getHistory(sessionId) {
   return handleResponse(res);
 }
 
-/**
- * POST /chat/clear
- */
-export async function clearHistory(sessionId) {
-  const res = await fetch(apiUrl('/chat/clear'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sessionId }),
-  });
-  return handleResponse(res);
-}
-
 export async function getBookings(sessionId) {
   const res = await fetch(apiUrl(`/chat/bookings/${sessionId}`));
   return handleResponse(res);

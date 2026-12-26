@@ -12,7 +12,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from qdrant_client.http.exceptions import ResponseHandlingException
 
-from app.api import conversation, ingestion
+from app.api import admin, conversation, ingestion
 from app.core.config import settings
 from app.db.database import create_tables
 from app.services.vector_store import reset_collection_for_privacy_migration
@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Backend RAG",
     description=(
-        "Two-API backend for document ingestion and conversational RAG "
+        "Backend for document ingestion, conversational RAG, and protected administration "
         "with Redis-backed multi-turn memory and LLM-powered appointment booking."
     ),
     version="1.0.0",
@@ -86,6 +86,7 @@ app.add_middleware(
 
 app.include_router(ingestion.router)
 app.include_router(conversation.router)
+app.include_router(admin.router)
 
 
 @app.post("/session", tags=["Anonymous Session"])
@@ -115,5 +116,5 @@ async def root() -> dict:
     return {
         "status": "running",
         "docs": "/docs",
-        "apis": ["/session", "/ingest/upload", "/chat/message"],
+        "apis": ["/session", "/ingest/upload", "/chat/message", "/admin"],
     }

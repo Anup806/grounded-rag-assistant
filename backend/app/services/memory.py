@@ -24,6 +24,18 @@ def _session_key(session_id: str) -> str:
     return f"chat:{session_id}"
 
 
+def list_chat_histories() -> list[dict[str, str | list[dict[str, str]]]]:
+    """Return all stored chat histories together with their session IDs."""
+    client = _get_redis()
+    histories = []
+    for key in client.scan_iter(match="chat:*"):
+        session_id = key.removeprefix("chat:")
+        raw = client.get(key)
+        if raw:
+            histories.append({"session_id": session_id, "history": json.loads(raw)})
+    return histories
+
+
 def get_chat_history(session_id: str) -> list[dict[str, str]]:
     """
     Retrieve the full conversation history for a session.
@@ -76,11 +88,11 @@ def append_to_history(
     save_chat_history(session_id, history)
 
 
-def clear_history(session_id: str) -> None:
+def clear_history(session_id: str) -> int:
     """
     Delete all conversation history for a session.
 
     Args:
         session_id: Unique identifier for the conversation.
     """
-    _get_redis().delete(_session_key(session_id))
+    return _get_redis().delete(_session_key(session_id))
