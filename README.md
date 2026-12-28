@@ -1,4 +1,4 @@
-# Grounded Rag Assistant with Two REST APIs
+# Grounded RAG Assistant
 
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -23,196 +23,87 @@ A full-stack Retrieval-Augmented Generation (RAG) assistant for uploading docume
 - Expire uploaded document metadata and Qdrant chunks after 24 hours when the documented cleanup command is run by a configured scheduler. The app does not run that scheduler itself.
 - Run locally with Docker Compose or deploy the frontend and backend as separate services with configured environment variables.
 
-
-
----
-
 ## Demo
 
-
-▶ [Watch the demo](https://youtu.be/_uKX9vYBv1w)
-
-
----
+[Watch the demo](https://youtu.be/_uKX9vYBv1w)
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client
-        UI[React + Vite frontend]
-    end
-
-    subgraph Backend [FastAPI backend]
-        ING[POST /ingest/upload]
-        CHAT[POST /chat/message]
-        HIST[GET /chat/history/id]
-        BOOK[GET /chat/bookings/session-id]
-        ADMIN[Admin-only /admin/sessions and /admin/bookings]
-    end
-
-    QD[(Qdrant vector store)]
-    RD[(Redis chat memory)]
-    DB[(SQLite / PostgreSQL)]
-    GROQ[[Groq LLM API]]
-
-    UI -->|fetch / XHR, JSON + multipart| Backend
-    ING --> QD
-    ING --> DB
-    CHAT --> QD
-    CHAT --> RD
-    CHAT --> GROQ
-    HIST --> RD
-    CLR --> RD
-    BOOK --> DB
+    UI[React + Vite] -->|session, upload, chat| API[FastAPI]
+    API -->|initialize session| REDIS[(Redis)]
+    API -->|PDF/TXT extraction and chunking| EMBED[FastEmbed on CPU]
+    EMBED --> QDRANT[(Qdrant)]
+    API -->|session-filtered search| QDRANT
+    API -->|chat history and pending booking| REDIS
+    API -->|document metadata and saved bookings| SQL[(SQLite or PostgreSQL)]
+    API -->|input checks, answer generation, response checks| GROQ[Groq API]
+    API -->|JSON and citations| UI
 ```
 
-The frontend never talks to Qdrant, Redis, or Groq directly — everything is mediated by the FastAPI layer. This keeps API keys and infra credentials server-side only.
+## Key design decisions
 
----
+| Decision | Trade-off |
+| --- | --- |
+| BGE-small embeddings run locally through FastEmbed. | No embedding-provider call, but CPU inference adds ingestion and query work; the model currently used is English-focused. |
+| Qdrant filters retrieval by the anonymous session ID. | Keeps vectors separated by session, but the ID is a bearer capability, not an authenticated identity. |
+| Redis holds chat history and partial booking fields. | Simple state across requests; chat history expires after 24 hours of inactivity and pending booking state after one hour. |
+| Chunking is either 500-character windows with 50-character overlap or groups of five sentences. | Easy to inspect and configure per upload, but fixed windows can split semantic units and neither strategy is measured against a retrieval benchmark. |
+| Booking fields are collected across turns and validated in Python. | Deterministic field parsing and persistence; the booking extraction prompt in the source is unused, and parsing is English-oriented. |
 
-## Tech Stack
+## Quick start (PowerShell)
 
-| Layer              | Tool                                                                                 |
-| ------------------ | ------------------------------------------------------------------------------------ |
-| Frontend framework | React 18 + Vite                                                                      |
-| Frontend styling   | Plain CSS (no UI framework), Source Serif 4 / Inter / IBM Plex Mono via Google Fonts |
-| HTTP client        | Native `fetch` + `XMLHttpRequest`\*                                                  |
-| Web framework      | FastAPI + Uvicorn                                                                    |
-| Vector database    | Qdrant                                                                             |
-| Chat memory        | Redis                                                                              |
-| Metadata DB        | SQLite or PostgreSQL via SQLAlchemy                                                |
-| Embeddings         | FastEmbed (`BAAI/bge-small-en-v1.5`, local CPU)                                     |
-| LLM                | Groq API (openai/gpt-oss-20b)                                                       |
-| Prompt guard       | Groq Llama Prompt Guard 2 (`meta-llama/llama-prompt-guard-2-86m`)                  |
-| PDF parsing        | PyMuPDF                                                                              |
-| Sentence chunking  | NLTK                                                                                 |
+Requirements: Python 3.11+, Node.js/npm, Docker Desktop, and a Groq API key.
 
-*`XMLHttpRequest` is used only for the upload endpoint, because `fetch` has no upload-progress event — that's the only way to drive a real progress bar.
+```powershell
+git clone https://github.com/Anup806/grounded-rag-assistant.git
+Set-Location grounded-rag-assistant
 
----
+Copy-Item .env.example .env
+# Edit .env and set GROQ_API_KEY.
 
-## Prerequisites
-
-- Python 3.11+
-- Node.js 18+ and npm
-- Docker Desktop (for Qdrant + Redis)
-- A free Groq API key from [console.groq.com](https://console.groq.com)
-
----
-
-## CORS
-
-CORS is configured in the backend. Set `CORS_ORIGINS` to a comma-separated list of frontend origins. The default allows local Vite (`http://localhost:5173`) and the local Docker frontend (`http://localhost:3000`).
-
----
-
-## Setup
-
-### 1. Clone the repository
-
-```
-git clone https://github.com/Anup806/grounded-rag-assistant
-cd grounded-rag-assistant
-```
-
-### 2. Backend — environment and dependencies
-
-```
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r backend\requirements.txt
-copy .env.example .env
-```
-
-Open `.env` and set your Groq key:
-
-```
-GROQ_API_KEY=your_actual_groq_api_key_here
-```
-
-### 3. Start Qdrant and Redis
-
-```
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
 docker compose up -d qdrant redis
 docker ps
+
+Set-Location backend
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --reload
 ```
 
-You should see `backend_qdrant` and `backend_redis` both `Up`.
+The backend is available at `http://localhost:8000`; interactive API documentation is at `http://localhost:8000/docs`.
 
-### 4. Run the backend
+In a second PowerShell window opened at the repository root:
 
-```
-cd backend
-uvicorn app.main:app --reload
-```
-
-- API: `http://localhost:8000`
-- Interactive docs: `http://localhost:8000/docs`
-
-### 5. Frontend — environment and dependencies
-
-In a new terminal, from the project root:
-
-```
-cd frontend
-copy .env.example .env
-npm install
+```powershell
+Set-Location frontend
+Copy-Item .env.example .env
+npm ci
 npm run dev
 ```
 
-- App: `http://localhost:5173`
+Open `http://localhost:5173`. See [docs/deployment.md](docs/deployment.md) for the full Compose setup, environment settings, and operational caveats. See [docs/api.md](docs/api.md) for request and response details.
 
-The local frontend uses `http://localhost:8000` by default. Set `VITE_API_BASE_URL` in `frontend/.env` if the backend runs at another address.
+To stop the local backend and frontend, press `Ctrl+C` in their terminals. Then, from the repository root, stop the Qdrant and Redis containers:
 
----
-
-## API Reference
-
-### Health Check
-
-#### `GET /`
-
-Returns service status and a list of the two main API prefixes. Polled by the frontend's connection status indicator.
-
-### Anonymous Session API
-
-#### `POST /session`
-
-Requires an `Idempotency-Key` header containing a client-generated UUID v4. The endpoint returns a backend-generated UUID v4; Redis remembers the key-to-session result for 24 hours so retries after a lost response reuse the same ID. The frontend keeps one key until it receives the session, and starts with a fresh key only when **New conversation** is selected.
-
-### Document Ingestion API
-
-#### `POST /ingest/upload`
-
-Upload a PDF or TXT file and ingest it into the RAG system.
-
-| Field    | Type   | Required | Description           |
-| -------- | ------ | -------- | --------------------- |
-| file     | File   | Yes      | PDF or TXT file       |
-| strategy | String | Yes      | `fixed` or `sentence` |
-| session_id | String | Yes | Active UUID v4 conversation capability |
-
-```
-curl -X POST "http://localhost:8000/ingest/upload" `
-  -F "file=@C:\path\to\document.pdf" `
-  -F "strategy=sentence" `
-  -F "session_id=YOUR-UUID-V4"
+```powershell
+docker compose down
 ```
 
-Response:
+## API summary
 
-```
-{
-  "message": "Document ingested successfully.",
-  "document_id": 1,
-  "filename": "document.pdf",
-  "strategy_used": "sentence",
-  "total_chunks_stored": 42
-}
-```
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /` | Basic service status |
+| `POST /session` | Create or retry an anonymous session using an `Idempotency-Key` UUID v4 |
+| `POST /ingest/upload` | Upload and index a PDF or TXT file for a session |
+| `POST /chat/message` | Chat about session documents or continue an appointment flow |
+| `GET /chat/history/{session_id}` | Read the session's Redis conversation history |
+| `GET /chat/bookings/{session_id}` | Read the latest saved booking for a session |
+| `/admin/sessions`, `/admin/bookings` | List or delete records with the backend admin key |
 
-### Conversational RAG API
+## Session, API, and deployment details
 
 #### `POST /chat/message`
 
@@ -368,7 +259,17 @@ docker compose down -v     # also wipe Qdrant vectors and Redis sessions
 ```
 
 ---
+## Known limitations
+
+- **Retrieved text is not safely isolated from system instructions.** Chunks are appended to the RAG system message without a strong untrusted-data boundary. In a live test using synthetic retrieved text, an injected note made the model claim an appointment was confirmed and an email was sent; the response safety classifier allowed the claim. Do not treat the guardrails as a security boundary.
+- **Retrieval has no relevance threshold.** The default asks Qdrant for up to five chunks. The response lists the highest-scoring chunk preview for every retrieved file, not citations verified against individual answer claims. A text suffix controls whether citations are omitted, but the RAG prompt does not instruct the model to produce that suffix.
+- **Sessions are anonymous bearer capabilities.** There is no user login or ownership verification. Anyone with a session ID can access that session's chat and booking endpoints.
+- **Groq is on the request path.** Typical RAG messages use two safety-classification calls, one answer-generation call, and one response-classification call. User messages and retrieved content are sent to the configured provider.
+- **Persistence is uneven.** Chat history is retained in Redis with a sliding 24-hour TTL; partial bookings expire after one hour; saved bookings do not expire. Document metadata and vectors are eligible for cleanup after 24 hours, but cleanup is a separate command and is not scheduled by the app. The uploaded file is temporary and is removed after ingestion.
+- **No retrieval or guardrail evaluation suite is included.** The repository has focused backend and frontend tests, but no benchmark dataset, automated CI workflow, or production metrics/tracing configuration.
+- **Citations are not restored with chat history.** Redis stores only message roles and content, so citation chips are unavailable after a page reload.
+- **Some environment knobs are not connected to runtime code.** `EMBEDDING_MODEL`, `CHUNK_SIZE`, and `CHUNK_OVERLAP` are present in settings, but embedding uses a hard-coded model and ingestion calls the chunker with its defaults.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE).
