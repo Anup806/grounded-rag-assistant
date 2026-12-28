@@ -279,7 +279,7 @@ Documents expire 24 hours after their upload timestamp. Cleanup removes Qdrant c
 On first startup after deploying this version, the backend adds `documents.session_id` to an existing SQL table and labels old metadata with an empty owner. Legacy metadata is inaccessible to session retrieval. If Qdrant contains points without session ownership, startup recreates the configured collection and purges those vectors; back up first if that legacy content is needed. The migration does not delete appointment rows.
 
 ---
-
+<!--
 ## Known Issues (Resolved)
 
 ### Multi-turn booking state
@@ -287,7 +287,7 @@ On first startup after deploying this version, the backend adds `documents.sessi
 During testing, the appointment-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
 
 The earlier root cause was routing every message through booking extraction whenever a Redis draft existed. Now an incomplete draft alone does not capture a turn: only a new booking request or a recognizable value for a missing field enters the booking flow. Deterministic parsing handles current-message name, email, date and time values; application code validates and normalizes values, merges valid corrections, and decides when to save. Status questions are answered from that session's saved appointment without discarding its draft. Say “cancel my booking” to explicitly abandon a draft. Pending state stays in Redis per session with its existing one-hour TTL. A completed valid appointment is saved once and the draft is cleared.
-
+-->
 ---
 
 ## Chunking Strategies
