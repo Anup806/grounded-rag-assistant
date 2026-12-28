@@ -23,17 +23,7 @@ A full-stack Retrieval-Augmented Generation (RAG) assistant for uploading docume
 - Expire uploaded document metadata and Qdrant chunks after 24 hours when the documented cleanup command is run by a configured scheduler. The app does not run that scheduler itself.
 - Run locally with Docker Compose or deploy the frontend and backend as separate services with configured environment variables.
 
-## Resume bullet points
 
-- Built a full-stack document Q&A application using React, FastAPI, Qdrant, Redis, SQLAlchemy, FastEmbed, and Groq, supporting PDF/TXT ingestion and grounded conversational answers with source citations.
-- Implemented an end-to-end RAG pipeline with configurable document chunking, local BGE embeddings, session-filtered vector retrieval, recent conversation context, and LLM-generated responses.
-- Developed anonymous session isolation across uploads, vector search, Redis chat memory, and appointment records, including idempotent session creation and browser persistence across refreshes.
-- Added layered prompt-injection and safety checks for user input and generated answers, with fail-closed handling when the configured safety checks cannot produce a verdict.
-- Built a multi-turn appointment workflow that extracts and validates name, email, date, and time, tracks incomplete requests in Redis, and persists completed bookings to a relational database.
-- Delivered a React interface for document upload with progress reporting, conversational chat with citations, backend status, and appointment lookup.
-- Added protected administrator routes and an optional scheduled cleanup workflow for expired document metadata and vector chunks.
-
-Tailor these bullets to the role and keep only features you can explain and demonstrate. Avoid adding performance or user-scale metrics unless you have measured them.
 
 ---
 
