@@ -12,6 +12,7 @@ from app.db.database import get_db
 from app.services.booking import (
     extract_booking_fields,
     extract_booking_corrections,
+    format_booking_date,
     is_appointment_booking_request,
     is_appointment_status_query,
     is_booking_cancellation,
@@ -101,7 +102,8 @@ async def chat_message(
                         corrections,
                     )
                     response_text = (
-                        f"Appointment updated successfully for {updated_booking.date} "
+                        f"Appointment updated successfully for "
+                        f"{format_booking_date(updated_booking.date)} "
                         f"at {updated_booking.time}."
                     )
                     booking_data = {
@@ -112,7 +114,7 @@ async def chat_message(
                         "time": updated_booking.time,
                     }
                 elif "date" in request.message.casefold():
-                    response_text = "Please provide a full valid date in YYYY-MM-DD format."
+                    response_text = "Please provide a full valid date in DD/MM/YYYY format."
                     booking_data = None
                     save_recent_confirmation(session_id, recent_confirmation_id)
                 else:
@@ -153,7 +155,8 @@ async def chat_message(
                 "time": saved_booking.time,
             }
             response_text = (
-                f"Your appointment is confirmed for {saved_booking.date} "
+                f"Your appointment is confirmed for "
+                f"{format_booking_date(saved_booking.date)} "
                 f"at {saved_booking.time}."
             )
         else:
@@ -175,7 +178,15 @@ async def chat_message(
     explicit_booking_request = is_appointment_booking_request(request.message)
     missing_slots = {field for field in _BOOKING_FIELDS if not pending.get(field)}
     booking_reply = has_pending_flow and is_booking_reply(request.message, missing_slots)
-    extracted = extract_booking_fields(request.message, missing_slots) if explicit_booking_request or booking_reply else {}
+    extracted = (
+        extract_booking_fields(
+            request.message,
+            missing_slots,
+            allow_unlabeled_name=booking_reply,
+        )
+        if explicit_booking_request or booking_reply
+        else {}
+    )
     has_detail = any(extracted.get(field) for field in _BOOKING_FIELDS)
     booking_turn = explicit_booking_request or booking_reply or (has_detail and all(extracted.get(field) for field in _BOOKING_FIELDS))
 
@@ -204,19 +215,22 @@ async def chat_message(
             clear_pending_booking(session_id)
             save_recent_confirmation(session_id, booking.id)
             response_text = (
-                f"Appointment saved successfully. This app does not send emails.\n"
+                f"Your appointment is booked successfully. This app does not send emails.\n"
                 f"Name:  {merged['name']}\n"
                 f"Email: {merged['email']}\n"
-                f"Date:  {merged['date']}\n"
+                f"Date:  {format_booking_date(merged['date'])}\n"
                 f"Time:  {merged['time']}\n"
-                f"Appointment ID: {booking.id}"
+                f"Appointment ID: {booking.id}\n\n"
+                "Let me know if you need anything else."
             )
             booking_confirmed = {"id": booking.id, **merged}
         else:
             # Still incomplete — persist progress and ask for what's left
             save_pending_booking(session_id, merged)
-            response_text = (
-                f"To book an appointment I still need valid: {', '.join(missing)}. "
+            response_text = f"To book an appointment I still need valid: {', '.join(missing)}. "
+            if "date" in missing:
+                response_text += "Please use DD/MM/YYYY for the date. "
+            response_text += (
                 "Please provide the missing information, or say ‘cancel booking’ to abandon it."
             )
 
