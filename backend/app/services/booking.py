@@ -121,7 +121,7 @@ def is_booking_cancellation(message: str) -> bool:
 def _normalize_date(value: str) -> str | None:
     value = value.strip().rstrip(".,")
     value = re.sub(r"\b(\d{1,2})(st|nd|rd|th)\b", r"\1", value, flags=re.I)
-    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%d/%m/%Y", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%B %d", "%b %d", "%d %B", "%d %b"):
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d/%m/%y", "%m/%d/%Y", "%m/%d/%y", "%B %d, %Y", "%b %d, %Y", "%d %B %Y", "%d %b %Y", "%B %d", "%b %d", "%d %B", "%d %b"):
         try:
             parsed = datetime.strptime(value, fmt).date()
             if "%Y" not in fmt:
@@ -153,6 +153,11 @@ def _normalize_time(value: str) -> str | None:
         except ValueError:
             continue
     return None
+
+
+def format_booking_date(value: str) -> str:
+    """Format an ISO booking date for user-facing chat responses."""
+    return date.fromisoformat(value).strftime("%d/%m/%Y")
 
 
 def validate_booking_fields(fields: dict) -> dict[str, str | None]:
@@ -200,7 +205,7 @@ def is_booking_reply(message: str, missing_fields: set[str]) -> bool:
     ):
         return True
     if "time" in missing_fields and (
-        re.match(r"^(?:appointment\s+)?time\s*(?:is|:)", stripped, re.I)
+        re.match(r"^(?:appointment\s+)?time\b", stripped, re.I)
         or bool(_CLOCK_TIME_MENTION.fullmatch(stripped))
         or bool(re.fullmatch(r"at\s+(?:[0-2]?\d(?::[0-5]\d)?\s*(?:a\.?m\.?|p\.?m\.?)|[01]?\d:[0-5]\d)", stripped, re.I))
         or stripped.lower() in {"noon", "midnight"}
@@ -211,7 +216,12 @@ def is_booking_reply(message: str, missing_fields: set[str]) -> bool:
     return False
 
 
-def extract_booking_fields(user_message: str, missing_fields: set[str] | None = None) -> dict[str, str | None]:
+def extract_booking_fields(
+    user_message: str,
+    missing_fields: set[str] | None = None,
+    *,
+    allow_unlabeled_name: bool = False,
+) -> dict[str, str | None]:
     """
     Extract explicitly stated booking fields from one message only.
 
@@ -232,8 +242,6 @@ def extract_booking_fields(user_message: str, missing_fields: set[str] | None = 
     name_match = _NAME_VALUE.search(user_message)
     if name_match:
         fields["name"] = re.split(r"\b(?:email|date|time|appointment)\b", name_match.group(1), maxsplit=1, flags=re.I)[0].strip(" .")
-    elif missing_fields and "name" in missing_fields and len(user_message.split()) <= 5 and not re.search(r"[?@]|\b(?:what|why|how|summarize|explain|cancel|status)\b", user_message, re.I):
-        fields["name"] = user_message.strip(" .")
     email_match = _EMAIL_MENTION.search(user_message)
     if email_match:
         fields["email"] = email_match.group(0)
@@ -251,6 +259,21 @@ def extract_booking_fields(user_message: str, missing_fields: set[str] | None = 
         natural_time = re.search(r"\b(?:at\s+)?(?:noon|midnight)\b", user_message, re.I)
         if natural_time:
             fields["time"] = "12:00 PM" if natural_time.group(0).lower().strip() == "noon" else "12:00 AM"
+    if (
+        not fields["name"]
+        and allow_unlabeled_name
+        and missing_fields
+        and "name" in missing_fields
+        and not any(fields[field] for field in ("email", "date", "time"))
+        and len(user_message.split()) <= 5
+        and not re.search(
+            r"[?@]|\b(?:what|why|how|summarize|explain|cancel|status|email|date|time|"
+            r"appointment|contact|today|tomorrow|noon|midnight)\b",
+            user_message,
+            re.I,
+        )
+    ):
+        fields["name"] = user_message.strip(" .")
     return validate_booking_fields(fields)
 
 

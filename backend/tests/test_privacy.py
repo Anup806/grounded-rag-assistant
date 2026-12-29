@@ -261,6 +261,21 @@ def test_booking_fields_are_normalized_from_each_message():
     assert extract_booking_fields("please use 3:30 pm") ["time"] == "15:30"
 
 
+def test_booking_reply_accepts_time_without_connector():
+    from app.services.booking import is_booking_reply
+
+    missing_time = {"time"}
+    assert is_booking_reply("time 20:55", missing_time)
+    assert is_booking_reply("time is 20:55", missing_time)
+    assert is_booking_reply("time: 20:55", missing_time)
+
+
+def test_booking_date_uses_day_month_year_order():
+    from app.services.booking import extract_booking_fields
+
+    assert extract_booking_fields("date: 05/09/2026")["date"] == "2026-09-05"
+
+
 def test_booking_request_with_name_is_not_status_query():
     from app.services.booking import is_appointment_booking_request, is_appointment_status_query
 
@@ -297,6 +312,52 @@ def test_booking_request_with_name_routes_to_booking_and_retains_name(monkeypatc
     assert pending["name"] == "Sarisma Bhujel"
 
 
+def test_initial_booking_request_does_not_infer_name_from_request(monkeypatch):
+    db = _database()
+    client = _client(db)
+    session_id = str(uuid4())
+    pending = {}
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(conversation, "append_to_history", lambda *args: None)
+    monkeypatch.setattr(conversation, "has_pending_booking", lambda _: False)
+    monkeypatch.setattr(
+        conversation,
+        "get_pending_booking",
+        lambda _: {"name": None, "email": None, "date": None, "time": None},
+    )
+    monkeypatch.setattr(conversation, "save_pending_booking", lambda _, state: pending.update(state))
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "I want to book appointment"},
+    )
+
+    assert response.status_code == 200
+    assert "name, email, date, time" in response.json()["response"]
+    assert pending["name"] is None
+
+
+def test_pending_booking_accepts_standalone_name_reply(monkeypatch):
+    db = _database()
+    client = _client(db)
+    session_id = str(uuid4())
+    pending = {"name": None, "email": None, "date": None, "time": None}
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(conversation, "append_to_history", lambda *args: None)
+    monkeypatch.setattr(conversation, "has_pending_booking", lambda _: True)
+    monkeypatch.setattr(conversation, "get_pending_booking", lambda _: pending.copy())
+    monkeypatch.setattr(conversation, "save_pending_booking", lambda _, state: pending.update(state))
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "Alex Smith"},
+    )
+
+    assert response.status_code == 200
+    assert "email, date, time" in response.json()["response"]
+    assert pending["name"] == "Alex Smith"
+
+
 def test_appointment_status_question_still_matches():
     from app.services.booking import is_appointment_status_query
 
@@ -325,6 +386,132 @@ def _add_booking(db, session_id, *, date_value="2026-01-28", name="Sarisma Bhuje
     return booking
 
 
+def test_final_time_reply_saves_and_confirms_booking(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    redis_client, client = _prepare_booking_correction(monkeypatch, db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(
+        conversation,
+        "generate_rag_response",
+        lambda **_: (_ for _ in ()).throw(AssertionError("booking reply reached RAG")),
+    )
+    booking_state.save_pending_booking(
+        session_id,
+        {
+            "name": "Hajur Anup",
+            "email": "hjranup@gmail.com",
+            "date": "2026-09-05",
+            "time": None,
+        },
+    )
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "time 20:55"},
+    )
+
+    assert response.status_code == 200
+    assert "Your appointment is booked successfully" in response.json()["response"]
+    assert "Date:  05/09/2026" in response.json()["response"]
+    assert "Let me know if you need anything else." in response.json()["response"]
+    assert response.json()["booking"]["date"] == "2026-09-05"
+    assert response.json()["booking"]["time"] == "20:55"
+    assert db.query(Booking).filter_by(session_id=session_id).count() == 1
+    assert f"booking_pending:{session_id}" not in redis_client.values
+
+
+def test_missing_date_prompt_includes_day_month_year(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    _, client = _prepare_booking_correction(monkeypatch, db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "I want to book an appointment"},
+    )
+
+    assert response.status_code == 200
+    assert "DD/MM/YYYY" in response.json()["response"]
+
+
+def test_status_reply_formats_date_day_month_year(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    _add_booking(db, session_id, date_value="2026-09-05")
+    _, client = _prepare_booking_correction(monkeypatch, db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "Is my appointment confirmed?"},
+    )
+
+    assert response.status_code == 200
+    assert "05/09/2026" in response.json()["response"]
+    assert response.json()["booking"]["date"] == "2026-09-05"
+
+
+def test_invalid_time_reply_does_not_save_booking(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    redis_client, client = _prepare_booking_correction(monkeypatch, db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    monkeypatch.setattr(
+        conversation,
+        "generate_rag_response",
+        lambda **_: (_ for _ in ()).throw(AssertionError("booking reply reached RAG")),
+    )
+    booking_state.save_pending_booking(
+        session_id,
+        {
+            "name": "Hajur Anup",
+            "email": "hjranup@gmail.com",
+            "date": "2026-09-05",
+            "time": None,
+        },
+    )
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "time 99:99"},
+    )
+
+    assert response.status_code == 200
+    assert "time" in response.json()["response"]
+    assert db.query(Booking).filter_by(session_id=session_id).count() == 0
+    assert booking_state.get_pending_booking(session_id)["time"] is None
+
+
+def test_time_reply_cannot_fill_missing_name_with_time_text(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    _, client = _prepare_booking_correction(monkeypatch, db)
+    monkeypatch.setattr(conversation, "is_unsafe_user_input", lambda _: False)
+    booking_state.save_pending_booking(
+        session_id,
+        {
+            "name": None,
+            "email": "hjranup@gmail.com",
+            "date": "2026-09-05",
+            "time": None,
+        },
+    )
+
+    response = client.post(
+        "/chat/message",
+        json={"session_id": session_id, "message": "time noon"},
+    )
+
+    assert response.status_code == 200
+    assert "name" in response.json()["response"]
+    assert db.query(Booking).filter_by(session_id=session_id).count() == 0
+    pending = booking_state.get_pending_booking(session_id)
+    assert pending["name"] is None
+    assert pending["time"] == "12:00"
+
+
 def test_immediate_year_correction_updates_booking_and_preserves_other_fields(monkeypatch):
     db = _database()
     session_id = str(uuid4())
@@ -349,6 +536,7 @@ def test_immediate_year_correction_updates_booking_and_preserves_other_fields(mo
     }
     assert "name" not in response.json()["response"].lower()
     assert "email" not in response.json()["response"].lower()
+    assert "28/01/2027" in response.json()["response"]
     assert booking.date == "2027-01-28"
     assert redis_client.values == {}
 
@@ -479,7 +667,7 @@ def test_booking_flow_merges_corrections_and_saves_once(monkeypatch):
     monkeypatch.setattr(conversation, "has_pending_booking", lambda _: pending[session_id])
     monkeypatch.setattr(conversation, "is_booking_reply", lambda *_: True)
     monkeypatch.setattr(conversation, "is_appointment_booking_request", lambda _: True)
-    monkeypatch.setattr(conversation, "extract_booking_fields", lambda msg, missing=None: msg)
+    monkeypatch.setattr(conversation, "extract_booking_fields", lambda msg, missing=None, **_: msg)
     def save_state(sid, value):
         state.update(value)
         pending[sid] = True
@@ -501,7 +689,7 @@ def test_booking_flow_merges_corrections_and_saves_once(monkeypatch):
     ]
     # Each extraction result represents independently validated current-message fields.
     for fields in turns:
-        monkeypatch.setattr(conversation, "extract_booking_fields", lambda _msg, missing=None, f=fields: f)
+        monkeypatch.setattr(conversation, "extract_booking_fields", lambda _msg, missing=None, f=fields, **_: f)
         response = client.post("/chat/message", json={"session_id": session_id, "message": "booking detail"})
     assert len(saved) == 1
     assert response.json()["booking"]["name"] == "Alexandra Smith"
