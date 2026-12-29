@@ -94,6 +94,13 @@ export async function getHistory(sessionId) {
   return handleResponse(res);
 }
 
+export async function clearHistory(sessionId) {
+  const res = await fetch(apiUrl(`/chat/history/${sessionId}`), {
+    method: 'DELETE',
+  });
+  return handleResponse(res);
+}
+
 export async function getBookings(sessionId) {
   const res = await fetch(apiUrl(`/chat/bookings/${sessionId}`));
   return handleResponse(res);

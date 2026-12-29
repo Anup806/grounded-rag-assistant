@@ -3,12 +3,13 @@ import ReactMarkdown from 'react-markdown';
 import rehypeRaw from 'rehype-raw';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { sendMessage, getHistory } from '../api/client';
+import { sendMessage, getHistory, clearHistory } from '../api/client';
 
 export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
+  const [clearing, setClearing] = useState(false);
   const [error, setError] = useState(null);
   const [lastBooking, setLastBooking] = useState(null);
   const bottomRef = useRef(null);
@@ -30,7 +31,7 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
   async function handleSend(e) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || loading) return;
+    if (!text || loading || clearing) return;
 
     // Optimistic UI: show the user's message immediately, don't wait for the round trip
     const optimisticIndex = messages.length;
@@ -58,10 +59,26 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
     }
   }
 
-  async function handleClear() {
+  function handleNewConversation() {
     onNewSession();
     setMessages([]);
     setLastBooking(null);
+  }
+
+  async function handleClearChat() {
+    if (loading || clearing) return;
+
+    setClearing(true);
+    setError(null);
+    try {
+      await clearHistory(sessionId);
+      setMessages([]);
+      setLastBooking(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setClearing(false);
+    }
   }
 
   return (
@@ -70,7 +87,12 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
         <h2>Conversational RAG</h2>
         <div className="panel-header-actions">
           <span className="session-pill">Session ID: {sessionId}</span>
-          <button type="button" onClick={handleClear}>New conversation</button>
+          <button type="button" onClick={handleClearChat} disabled={loading || clearing}>
+            {clearing ? 'Clearing…' : 'Clear chat'}
+          </button>
+          <button type="button" onClick={handleNewConversation} disabled={loading || clearing}>
+            New conversation
+          </button>
         </div>
       </div>
 
@@ -81,7 +103,7 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
       )}
 
       <div className="message-list">
-        {messages.length === 0 && !loading && (
+        {messages.length === 0 && !loading && !clearing && (
           <p className="empty-state">
             Ask a question about an uploaded document, or try: "book an appointment, name John,
             email john@x.com, date 2026-07-20, time 3pm".
@@ -132,9 +154,9 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
           value={input}
           onChange={(e) => setInput(e.target.value)}
           placeholder="Type a message…"
-          disabled={loading}
+          disabled={loading || clearing}
         />
-        <button type="submit" disabled={loading || !input.trim()}>Send</button>
+        <button type="submit" disabled={loading || clearing || !input.trim()}>Send</button>
       </form>
     </section>
   );

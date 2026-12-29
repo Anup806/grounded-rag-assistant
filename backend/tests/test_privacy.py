@@ -136,6 +136,97 @@ def test_list_chat_histories_includes_session_ids(monkeypatch):
     ]
 
 
+def test_clear_chat_deletes_only_the_requested_session(monkeypatch):
+    db = _database()
+    session_id = str(uuid4())
+    other_session_id = str(uuid4())
+    booking = Booking(
+        session_id=session_id,
+        name="Saved Person",
+        email="saved@example.com",
+        date="2026-07-20",
+        time="15:00",
+    )
+    db.add(booking)
+    db.commit()
+
+    redis_client = _MemoryRedis()
+    monkeypatch.setattr(memory, "_get_redis", lambda: redis_client)
+    monkeypatch.setattr(booking_state, "_get_redis", lambda: redis_client)
+    memory.save_chat_history(session_id, [{"role": "user", "content": "old message"}])
+    memory.save_chat_history(other_session_id, [{"role": "user", "content": "other message"}])
+    booking_state.save_pending_booking(
+        session_id,
+        {"name": "Draft Person", "email": None, "date": None, "time": None},
+    )
+    booking_state.save_pending_booking(
+        other_session_id,
+        {"name": "Other Person", "email": None, "date": None, "time": None},
+    )
+    booking_state.save_recent_confirmation(session_id, booking.id)
+    booking_state.save_recent_confirmation(other_session_id, 999)
+
+    response = _client(db).delete(f"/chat/history/{session_id}")
+
+    assert response.status_code == 200
+    result = response.json()
+    assert result["session_id"] == session_id
+    assert result["deleted"] is True
+    assert "cleared" in result["message"].lower()
+    assert memory.get_chat_history(session_id) == []
+    assert memory.get_chat_history(other_session_id) == [
+        {"role": "user", "content": "other message"},
+    ]
+    assert not booking_state.has_pending_booking(session_id)
+    assert booking_state.has_pending_booking(other_session_id)
+    assert booking_state.consume_recent_confirmation(session_id) is None
+    assert booking_state.consume_recent_confirmation(other_session_id) == 999
+    assert db.query(Booking).filter_by(session_id=session_id).one().id == booking.id
+
+
+def test_clear_chat_clears_booking_state_when_history_is_missing(monkeypatch):
+    session_id = str(uuid4())
+    redis_client = _MemoryRedis()
+    monkeypatch.setattr(memory, "_get_redis", lambda: redis_client)
+    monkeypatch.setattr(booking_state, "_get_redis", lambda: redis_client)
+    booking_state.save_pending_booking(
+        session_id,
+        {"name": "Draft Person", "email": None, "date": None, "time": None},
+    )
+    booking_state.save_recent_confirmation(session_id, 123)
+
+    response = _client(_database()).delete(f"/chat/history/{session_id}")
+
+    assert response.status_code == 200
+    assert response.json()["deleted"] is False
+    assert not booking_state.has_pending_booking(session_id)
+    assert booking_state.consume_recent_confirmation(session_id) is None
+    assert response.json()["session_id"] == session_id
+
+
+def test_clear_chat_reports_history_delete_failure(monkeypatch):
+    session_id = str(uuid4())
+    redis_client = _MemoryRedis()
+    monkeypatch.setattr(booking_state, "_get_redis", lambda: redis_client)
+    booking_state.save_pending_booking(
+        session_id,
+        {"name": "Draft Person", "email": None, "date": None, "time": None},
+    )
+    booking_state.save_recent_confirmation(session_id, 456)
+
+    def fail_clear_history(_session_id):
+        raise RuntimeError("Redis unavailable")
+
+    monkeypatch.setattr(conversation, "clear_history", fail_clear_history, raising=False)
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.delete(f"/chat/history/{session_id}")
+
+    assert response.status_code == 500
+    assert booking_state.has_pending_booking(session_id)
+    assert booking_state.consume_recent_confirmation(session_id) == 456
+
+
 def test_cleanup_deletes_only_expired_and_retries(monkeypatch):
     db = _database()
     now = datetime.now(timezone.utc)

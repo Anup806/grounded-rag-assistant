@@ -18,6 +18,7 @@ from app.services.booking import (
     is_booking_reply,
 )
 from app.services.booking_state import (
+    clear_booking_state,
     clear_pending_booking,
     consume_recent_confirmation,
     get_pending_booking,
@@ -26,7 +27,7 @@ from app.services.booking_state import (
     save_pending_booking,
 )
 from app.services.guardrails import GUARD_REFUSAL, is_unsafe_user_input
-from app.services.memory import append_to_history, get_chat_history
+from app.services.memory import append_to_history, clear_history, get_chat_history
 from app.services.rag import generate_rag_response
 
 _BOOKING_FIELDS: tuple[str, ...] = ("name", "email", "date", "time")
@@ -257,6 +258,17 @@ async def get_history(session_id: str) -> dict:
     return {
         "total_messages": len(history),
         "history": history,
+    }
+
+
+@router.delete("/history/{session_id}", summary="Clear chat history")
+async def clear_session_history(session_id: str) -> dict:
+    deleted = clear_history(session_id)
+    clear_booking_state(session_id)
+    return {
+        "session_id": session_id,
+        "deleted": bool(deleted),
+        "message": "Chat history and unfinished booking state cleared.",
     }
 
 

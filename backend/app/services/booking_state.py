@@ -61,6 +61,13 @@ def clear_pending_booking(session_id: str) -> None:
     _get_redis().delete(_key(session_id))
 
 
+def clear_booking_state(session_id: str) -> None:
+    """Delete unfinished booking slots and any immediate correction context."""
+    client = _get_redis()
+    client.delete(_key(session_id))
+    client.delete(_recent_confirmation_key(session_id))
+
+
 def save_recent_confirmation(session_id: str, booking_id: int) -> None:
     """Allow one immediate follow-up correction to a confirmed booking."""
     _get_redis().set(
