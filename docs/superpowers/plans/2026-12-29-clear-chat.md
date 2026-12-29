@@ -25,6 +25,7 @@
 - A saved appointment must survive clearing: assert in `test_clear_chat_deletes_only_the_requested_session`.
 - The one-shot correction marker must be removed with the pending draft: assert in `test_clear_chat_deletes_only_the_requested_session`.
 - A Redis history-delete failure must not look successful: cover in `test_clear_chat_reports_history_delete_failure`.
+- A delayed history response must not restore messages after a successful clear: verify with a delayed-GET browser race check.
 
 ---
 
@@ -83,6 +84,8 @@ Expected: all three `clear_chat` tests pass, including the no-history and Redis-
 - [ ] **Step 5: Add the frontend API call and button**
 
 Add `clearHistory(sessionId)` to `frontend/src/api/client.js`, issuing `DELETE /chat/history/{sessionId}` through `handleResponse`. In `ChatPanel.jsx`, keep the existing New conversation action separate and add a Clear chat action that calls `clearHistory` for the current `sessionId`. Clear messages and the local booking banner only after success; on error retain them and show the error. Prevent sending and clearing concurrently by disabling the relevant controls while either operation is active.
+
+Ignore any history response that was started before a successful clear, so it cannot repopulate the deleted transcript.
 
 - [ ] **Step 6: Run project verification**
 

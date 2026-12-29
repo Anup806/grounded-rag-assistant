@@ -13,15 +13,24 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
   const [error, setError] = useState(null);
   const [lastBooking, setLastBooking] = useState(null);
   const bottomRef = useRef(null);
+  const historyRequestId = useRef(0);
 
   // Rehydrate history if a session already exists (e.g. after a page refresh)
   useEffect(() => {
     if (!sessionId) return;
+    const requestId = ++historyRequestId.current;
     setMessages([]);
     setLastBooking(null);
     getHistory(sessionId)
-      .then((data) => setMessages(data.history))
-      .catch((err) => setError(err.message));
+      .then((data) => {
+        if (requestId === historyRequestId.current) setMessages(data.history);
+      })
+      .catch((err) => {
+        if (requestId === historyRequestId.current) setError(err.message);
+      });
+    return () => {
+      historyRequestId.current += 1;
+    };
   }, [sessionId]);
 
   useEffect(() => {
@@ -72,6 +81,7 @@ export default function ChatPanel({ sessionId, onSessionChange, onNewSession }) 
     setError(null);
     try {
       await clearHistory(sessionId);
+      historyRequestId.current += 1;
       setMessages([]);
       setLastBooking(null);
     } catch (err) {

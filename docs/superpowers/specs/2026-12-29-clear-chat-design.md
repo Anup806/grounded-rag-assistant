@@ -26,6 +26,7 @@ Let a user erase the current session's chat transcript without switching session
 ## Design calls
 
 - After the delete succeeds, clear the visible transcript and keep using the same session ID.
+- Ignore any history request already in flight so it cannot restore deleted messages.
 - Leave saved appointments and uploaded documents intact.
 - If deletion fails, retain the visible transcript and show the error.
 - The builder chooses the smallest existing UI/API/service pattern and adds focused regression tests for the endpoint and its effects.
