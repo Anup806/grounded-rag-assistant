@@ -27,6 +27,11 @@ def _key(session_id: str) -> str:
     return f"booking_pending:{session_id}"
 
 
+def _recent_confirmation_key(session_id: str) -> str:
+    """Build the Redis key for a booking confirmed on the previous turn."""
+    return f"booking_recent_confirmation:{session_id}"
+
+
 def get_pending_booking(session_id: str) -> dict[str, str | None]:
     """
     Retrieve the partially-filled booking slots for a session.
@@ -54,3 +59,18 @@ def save_pending_booking(session_id: str, state: dict[str, str | None]) -> None:
 def clear_pending_booking(session_id: str) -> None:
     """Delete in-progress booking slots — call after a booking completes."""
     _get_redis().delete(_key(session_id))
+
+
+def save_recent_confirmation(session_id: str, booking_id: int) -> None:
+    """Allow one immediate follow-up correction to a confirmed booking."""
+    _get_redis().set(
+        _recent_confirmation_key(session_id),
+        str(booking_id),
+        ex=PENDING_TTL_SECONDS,
+    )
+
+
+def consume_recent_confirmation(session_id: str) -> int | None:
+    """Atomically consume the prior-turn booking correction context."""
+    raw = _get_redis().getdel(_recent_confirmation_key(session_id))
+    return int(raw) if raw is not None else None

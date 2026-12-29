@@ -18,13 +18,29 @@ _APPOINTMENT_DESIRE = re.compile(
     re.IGNORECASE,
 )
 _STATUS_QUERY = re.compile(
-    r"\b(?:is|was|has|did|when|what time|status)\b.{0,60}\b(?:my\s+)?appointment\b"
+    r"\b(?:is|was|has)\s+(?:my\s+)?appointment\b"
+    r"|\b(?:when|what\s+time)\b.{0,30}\b(?:is|was)\s+(?:my\s+)?appointment\b"
+    r"|\bstatus\b.{0,30}\bappointment\b"
+    r"|\bdid\s+i\s+(?:book|schedule)\s+(?:my\s+)?appointment\b"
     r"|\bappointment\b.{0,60}\b(?:booked|confirmed|scheduled|status)\b",
     re.IGNORECASE,
 )
 _EMAIL_MENTION = re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.IGNORECASE)
 _NAME_CUE = re.compile(r"\bmy\s+name\s+is\b|\bname\s*:|\bcontact\s+is\b", re.IGNORECASE)
 _NAME_VALUE = re.compile(r"\b(?:my\s+name\s+is|name\s*:|contact\s+is)\s*([^,;\n]+)", re.IGNORECASE)
+_YEAR_ONLY_DATE_CORRECTION = re.compile(
+    r"\b(?:my\s+|appointment\s+)?date\s*(?:is|:)\s*(\d{4})\b",
+    re.IGNORECASE,
+)
+_DATE_FIELD_CUE = re.compile(
+    r"\b(?:my\s+|appointment\s+)?date\s*(?:is|:)\b",
+    re.IGNORECASE,
+)
+_EMAIL_FIELD_CUE = re.compile(r"\b(?:my\s+)?email\s*(?:is|:)\b", re.IGNORECASE)
+_TIME_FIELD_CUE = re.compile(
+    r"\b(?:my\s+|appointment\s+)?time\s*(?:is|:)\b",
+    re.IGNORECASE,
+)
 _DATE_MENTION = re.compile(
     r"\b(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?"
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
@@ -236,3 +252,68 @@ def extract_booking_fields(user_message: str, missing_fields: set[str] | None = 
         if natural_time:
             fields["time"] = "12:00 PM" if natural_time.group(0).lower().strip() == "noon" else "12:00 AM"
     return validate_booking_fields(fields)
+
+
+def extract_booking_corrections(
+    message: str,
+    current_booking: dict[str, str],
+) -> tuple[dict[str, str], bool]:
+    """Extract explicit corrections without treating unrelated text as an edit."""
+    corrections: dict[str, str] = {}
+    recognized = False
+    stripped = message.strip()
+
+    name_match = _NAME_VALUE.search(message)
+    if name_match:
+        recognized = True
+        raw_name = re.split(
+            r"\b(?:email|date|time|appointment)\b",
+            name_match.group(1),
+            maxsplit=1,
+            flags=re.IGNORECASE,
+        )[0].strip(" .")
+        name = validate_booking_fields({"name": raw_name})["name"]
+        if name:
+            corrections["name"] = name
+
+    email_match = _EMAIL_MENTION.search(message)
+    if _EMAIL_FIELD_CUE.search(message) or (
+        email_match and stripped == email_match.group(0)
+    ):
+        recognized = True
+        if email_match:
+            email = validate_booking_fields({"email": email_match.group(0)})["email"]
+            if email:
+                corrections["email"] = email
+
+    time_match = _CLOCK_TIME_MENTION.search(message)
+    if _TIME_FIELD_CUE.search(message) or (
+        time_match and stripped == time_match.group(0)
+    ):
+        recognized = True
+        if time_match:
+            time = _normalize_time(time_match.group(0))
+            if time:
+                corrections["time"] = time
+
+    year_match = _YEAR_ONLY_DATE_CORRECTION.search(message)
+    date_match = _DATE_MENTION.search(message)
+    if year_match:
+        recognized = True
+        try:
+            current_date = date.fromisoformat(current_booking["date"])
+            corrected_date = current_date.replace(year=int(year_match.group(1)))
+        except (KeyError, ValueError):
+            corrected_date = None
+        if corrected_date:
+            corrections["date"] = corrected_date.isoformat()
+    elif _DATE_FIELD_CUE.search(message) or (
+        date_match and stripped == date_match.group(0)
+    ):
+        recognized = True
+        if date_match:
+            normalized_date = _normalize_date(date_match.group(0))
+            if normalized_date:
+                corrections["date"] = normalized_date
+
+    return corrections, recognized

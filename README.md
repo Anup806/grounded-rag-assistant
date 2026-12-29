@@ -50,7 +50,7 @@ flowchart LR
 | Qdrant filters retrieval by the anonymous session ID. | Keeps vectors separated by session, but the ID is a bearer capability, not an authenticated identity. |
 | Redis holds chat history and partial booking fields. | Simple state across requests; chat history expires after 24 hours of inactivity and pending booking state after one hour. |
 | Chunking is either 500-character windows with 50-character overlap or groups of five sentences. | Easy to inspect and configure per upload, but fixed windows can split semantic units and neither strategy is measured against a retrieval benchmark. |
-| Booking fields are collected across turns and validated in Python. | Deterministic field parsing and persistence; the booking extraction prompt in the source is unused, and parsing is English-oriented. |
+| Booking fields are parsed and validated deterministically in Python. | No LLM decides which fields are present or whether a booking is complete; parsing is English-oriented. A clear correction immediately after confirmation can update the latest appointment, while a year-only date correction keeps its saved month and day. |
 
 ## Quick start (PowerShell)
 
@@ -117,7 +117,7 @@ The backend logs session creation with the full ID only when `ENVIRONMENT=develo
 
 Each upload requires that session ID. Document metadata and every Qdrant chunk carry it, and retrieval always applies an exact session filter. A session can retrieve all of its own documents; an empty session gets no chunks. Appointment lookup is scoped the same way. localStorage is readable by JavaScript running on the page, so this design is not a substitute for authenticated accounts.
 
-If the message contains complete appointment-booking details (name, email, date, time), the LLM extracts them and books the appointment instead of running retrieval.
+The Python booking parser extracts and validates details explicitly present in the current message; it does not use the LLM or replay chat history to decide which fields were provided. When all required fields are present, the application saves the appointment. A clear correction immediately after confirmation updates the latest saved appointment while preserving unchanged fields. For a year-only date correction, the saved month and day are retained; if that would produce an invalid date, the assistant asks for a full valid date before applying the change.
 
 Every message is screened before booking or retrieval. Prompt Guard checks for prompt attacks, then a safety classifier checks for requests to expose hidden instructions, secrets, personal data, model/provider identity, or dangerous instructions. RAG answers are safety-checked before they and their citations are returned. Unsafe content, or a failed safety check, returns `Sorry, I cannot help with that request.` with no sources. Set `GROQ_GUARD_MODEL` to select the Prompt Guard model; it defaults to `meta-llama/llama-prompt-guard-2-86m`.
 
@@ -177,7 +177,7 @@ On first startup after deploying this version, the backend adds `documents.sessi
 
 During testing, the appointment-booking flow worked well when a user provided all required details in one message but it could fail when those details arrived across multiple turns. For example, if the user gave their name first and their email/date/time later, the assistant could still ask for fields that had already been provided.
 
-The earlier root cause was routing every message through booking extraction whenever a Redis draft existed. Now an incomplete draft alone does not capture a turn: only a new booking request or a recognizable value for a missing field enters the booking flow. Deterministic parsing handles current-message name, email, date and time values; application code validates and normalizes values, merges valid corrections, and decides when to save. Status questions are answered from that session's saved appointment without discarding its draft. Say “cancel my booking” to explicitly abandon a draft. Pending state stays in Redis per session with its existing one-hour TTL. A completed valid appointment is saved once and the draft is cleared.
+The earlier root cause was routing every message through booking extraction whenever a Redis draft existed. Now an incomplete draft alone does not capture a turn: only a new booking request or a recognizable value for a missing field enters the booking flow. Deterministic parsing handles current-message name, email, date and time values; application code validates and normalizes values, merges valid corrections, and decides when to save. Status questions are answered from that session's saved appointment without discarding its draft. A correction immediately after confirmation updates the latest appointment without asking again for unchanged details. Say “cancel my booking” to explicitly abandon a draft. Pending state stays in Redis per session with its existing one-hour TTL. A completed valid appointment is saved once and the draft is cleared.
 -->
 ---
 
@@ -208,7 +208,7 @@ project-root/
 │   │   │   ├── memory.py            # Redis chat history manager
 │   │   │   ├── rag.py               # Custom RAG pipeline
 │   │   │   ├── booking_state.py     # Booking flow state tracking
-│   │   │   └── booking.py           # LLM-based booking detection and extraction
+│   │   │   └── booking.py           # Deterministic booking detection, parsing, and validation
 │   │   ├── db/
 │   │   │   ├── database.py          # SQLite/PostgreSQL engine and session factory
 │   │   │   ├── models.py            # Document and Booking tables

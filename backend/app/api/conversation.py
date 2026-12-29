@@ -6,10 +6,12 @@ from sqlalchemy.orm import Session
 from app.db.crud import (
     get_latest_booking_by_session_id,
     save_booking,
+    update_booking_fields,
 )
 from app.db.database import get_db
 from app.services.booking import (
     extract_booking_fields,
+    extract_booking_corrections,
     is_appointment_booking_request,
     is_appointment_status_query,
     is_booking_cancellation,
@@ -17,8 +19,10 @@ from app.services.booking import (
 )
 from app.services.booking_state import (
     clear_pending_booking,
+    consume_recent_confirmation,
     get_pending_booking,
     has_pending_booking,
+    save_recent_confirmation,
     save_pending_booking,
 )
 from app.services.guardrails import GUARD_REFUSAL, is_unsafe_user_input
@@ -63,6 +67,8 @@ async def chat_message(
     """
     session_id = request.session_id
 
+    recent_confirmation_id = consume_recent_confirmation(session_id)
+
     # Guard the raw user message before it reaches the booking extractor,
     # conversation history, retrieval, or the response model.
     if is_unsafe_user_input(request.message):
@@ -72,6 +78,53 @@ async def chat_message(
             "booking": None,
             "sources": [],
         }
+
+    if recent_confirmation_id is not None:
+        latest_booking = get_latest_booking_by_session_id(db, session_id)
+        if latest_booking and latest_booking.id == recent_confirmation_id:
+            current_booking = {
+                "name": latest_booking.name,
+                "email": latest_booking.email,
+                "date": latest_booking.date,
+                "time": latest_booking.time,
+            }
+            corrections, is_correction = extract_booking_corrections(
+                request.message,
+                current_booking,
+            )
+            if is_correction:
+                if corrections:
+                    updated_booking = update_booking_fields(
+                        db,
+                        latest_booking,
+                        corrections,
+                    )
+                    response_text = (
+                        f"Appointment updated successfully for {updated_booking.date} "
+                        f"at {updated_booking.time}."
+                    )
+                    booking_data = {
+                        "id": updated_booking.id,
+                        "name": updated_booking.name,
+                        "email": updated_booking.email,
+                        "date": updated_booking.date,
+                        "time": updated_booking.time,
+                    }
+                elif "date" in request.message.casefold():
+                    response_text = "Please provide a full valid date in YYYY-MM-DD format."
+                    booking_data = None
+                    save_recent_confirmation(session_id, recent_confirmation_id)
+                else:
+                    response_text = "Please provide a valid corrected value for that appointment field."
+                    booking_data = None
+                    save_recent_confirmation(session_id, recent_confirmation_id)
+                append_to_history(session_id, request.message, response_text)
+                return {
+                    "session_id": session_id,
+                    "response": response_text,
+                    "booking": booking_data,
+                    "sources": [],
+                }
 
     # Continue an existing appointment flow even when the current message is
     # only an answer to a follow-up question (for example, just an email or time).
@@ -148,6 +201,7 @@ async def chat_message(
                 date=merged["date"], time=merged["time"],
             )
             clear_pending_booking(session_id)
+            save_recent_confirmation(session_id, booking.id)
             response_text = (
                 f"Appointment saved successfully. This app does not send emails.\n"
                 f"Name:  {merged['name']}\n"

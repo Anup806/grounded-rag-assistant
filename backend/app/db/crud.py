@@ -62,6 +62,22 @@ def get_latest_booking_by_session_id(db: Session, session_id: str) -> Booking | 
     )
 
 
+def update_booking_fields(
+    db: Session,
+    booking: Booking,
+    updates: dict[str, str],
+) -> Booking:
+    """Persist validated fields on one already-scoped booking."""
+    allowed_fields = {"name", "email", "date", "time"}
+    if not updates or not set(updates).issubset(allowed_fields):
+        raise ValueError("Booking updates must contain valid appointment fields.")
+    for field, value in updates.items():
+        setattr(booking, field, value)
+    db.commit()
+    db.refresh(booking)
+    return booking
+
+
 def delete_booking_by_id(db: Session, booking_id: int) -> bool:
     """Delete one appointment by its database ID."""
     booking = db.get(Booking, booking_id)
